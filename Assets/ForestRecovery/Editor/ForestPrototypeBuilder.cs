@@ -193,7 +193,7 @@ namespace ForestRecovery.Editor
             mission.interactables = items.ToArray();
         }
 
-        private static Material Material(string name, Color color)
+        internal static Material Material(string name, Color color)
         {
             string path = "Assets/ForestRecovery/Materials/" + name.Replace(" ", "_") + ".mat";
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -205,7 +205,7 @@ namespace ForestRecovery.Editor
             return material;
         }
 
-        private static GameObject Shape(string name, PrimitiveType type, Vector3 position, Vector3 scale,
+        internal static GameObject Shape(string name, PrimitiveType type, Vector3 position, Vector3 scale,
             Material material, Transform parent, bool collision = true)
         {
             var shape = GameObject.CreatePrimitive(type);
@@ -218,7 +218,7 @@ namespace ForestRecovery.Editor
             return shape;
         }
 
-        private static void Tree(string name, Vector3 point, float size, Material bark, Material leaves, Transform parent)
+        internal static void Tree(string name, Vector3 point, float size, Material bark, Material leaves, Transform parent)
         {
             Shape(name + " / trunk", PrimitiveType.Cylinder, point + Vector3.up * 1.25f * size,
                 new Vector3(0.6f, 1.25f, 0.6f) * size, bark, parent);
