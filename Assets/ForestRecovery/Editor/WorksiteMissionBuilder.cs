@@ -3,7 +3,9 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using Unity.AI.Navigation;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.SceneManagement;
 using static ForestRecovery.Editor.ForestPrototypeBuilder;
 
@@ -30,6 +32,7 @@ namespace ForestRecovery.Editor
             mission.missionCamera = camera;
             mission.ranger = AddRanger(camera);
             mission.ranger.allowCrouch = true;
+            mission.ranger.allowJump = true;
             AddCameraFollow(camera, mission.ranger);
             mission.followCamera = camera.GetComponent<RangerCamera>();
             mission.followCamera.ranger = mission.ranger;
@@ -68,7 +71,7 @@ namespace ForestRecovery.Editor
             Shape("Crossing support east", PrimitiveType.Cube, new Vector3(-3.35f, 0.62f, -5.6f),
                 new Vector3(0.42f, 1.24f, 0.7f), stone, environment);
             Shape("Lookout wall", PrimitiveType.Cube, new Vector3(-2, 1f, -3), new Vector3(0.8f, 2, 4), stone, environment);
-            Shape("Equipment station", PrimitiveType.Cube, new Vector3(-3.35f, 0.48f, -1.2f), new Vector3(1.2f, 0.96f, 1.6f), dark, environment);
+            Shape("Guarded key station", PrimitiveType.Cube, new Vector3(3.35f, 0.48f, 3.3f), new Vector3(1.2f, 0.96f, 1.6f), dark, environment);
             Shape("Cabin", PrimitiveType.Cube, new Vector3(6.4f, 1.25f, 6), new Vector3(3.4f, 2.5f, 3.4f), bark, environment);
             Shape("Cabin roof", PrimitiveType.Cube, new Vector3(6.4f, 2.55f, 6), new Vector3(4f, 0.3f, 4f), dark, environment);
             Shape("Vehicle placeholder", PrimitiveType.Cube, new Vector3(13.6f, 0.75f, 5.2f), new Vector3(2, 1.5f, 4), dark, environment);
@@ -76,33 +79,95 @@ namespace ForestRecovery.Editor
 
             mission.startPoint = Point("Mission start", new Vector3(-5, 0.08f, -10), 0f);
             mission.ranger.transform.SetPositionAndRotation(mission.startPoint.position, mission.startPoint.rotation);
-            mission.checkpoint = Point("Lookout checkpoint", new Vector3(-5, 0.08f, 2.7f), 25f);
+            mission.checkpoint = Point("Lookout checkpoint", new Vector3(-5, 0.08f, 4.45f), 0f);
             mission.extraction = Point("Extraction", new Vector3(-6, 0.08f, -10.4f), 0f);
-            Shape("Lookout ring", PrimitiveType.Cylinder, new Vector3(-5, 0.025f, 2.7f), new Vector3(1.9f, 0.025f, 1.9f), teal, environment, false);
+            Shape("Lookout ring", PrimitiveType.Cylinder, new Vector3(-5, 0.025f, 4.45f), new Vector3(1.9f, 0.025f, 1.9f), teal, environment, false);
             Shape("Extraction ring", PrimitiveType.Cylinder, new Vector3(-6, 0.025f, -10.4f), new Vector3(2.3f, 0.025f, 2.3f), teal, environment, false);
-            mission.keyPickup = Shape("Logging key", PrimitiveType.Cube, new Vector3(-4, 1.12f, -1.2f),
+            mission.keyPickup = Shape("Logging key", PrimitiveType.Cube, new Vector3(2.7f, 1.12f, 3.3f),
                 new Vector3(0.36f, 0.18f, 0.6f), gold, environment, false);
 
-            // The photo marker sits over a cluster of stumps and felled logs.
-            mission.evidenceSubject = Point("Evidence / photographed clearing", new Vector3(-2.5f, 0.95f, 8.4f), 0f);
-            foreach (var point in new[] { new Vector3(-2.5f, 0.22f, 8.4f), new Vector3(-3.8f, 0.22f, 9.7f), new Vector3(-1.2f, 0.22f, 9.1f) })
+            Shape("Evidence screen / climb or go around", PrimitiveType.Cube, new Vector3(-3.8f, 1.13f, 8.6f), new Vector3(6.0f, 2.26f, 0.7f), bark, environment);
+            var lookout = AddLookout(environment, bark, canopy, teal);
+            mission.climber = mission.ranger.gameObject.AddComponent<RangerTreeClimber>();
+            mission.climber.ranger = mission.ranger;
+            mission.climber.trees = new[] { lookout };
+            mission.animal = AddBird(environment, dark, gold, teal);
+
+            mission.evidenceSubject = Point("Evidence / photographed clearing", new Vector3(-3.65f, 1.10f, 11.4f), 0f);
+            foreach (var point in new[] { new Vector3(-3.65f, 0.22f, 11.4f), new Vector3(-4.8f, 0.22f, 12.5f), new Vector3(-2.3f, 0.22f, 12.2f) })
                 Shape("Fresh logging stump", PrimitiveType.Cylinder, point, new Vector3(0.95f, 0.22f, 0.95f), bark, environment);
-            var log = Shape("Felled timber", PrimitiveType.Cylinder, new Vector3(-3, 0.38f, 11.4f), new Vector3(0.72f, 2.1f, 0.72f), bark, environment);
+            var log = Shape("Felled timber", PrimitiveType.Cylinder, new Vector3(-3.7f, 0.38f, 13.4f), new Vector3(0.72f, 2.1f, 0.72f), bark, environment);
             log.transform.rotation = Quaternion.Euler(0, 0, 90);
 
             mission.workers = new[]
             {
-                Worker("Camp worker", workerClothes, gold, new Vector3(3.2f, 0, 1),90f,
-                    new Vector3(10.8f, 0, 1), new Vector3(10.8f, 0, 11.3f), new Vector3(3.2f, 0, 11.3f), new Vector3(3.2f, 0, 1)),
-                Worker("Loading worker", workerClothes, gold, new Vector3(8, 0, 14),90f,
-                    new Vector3(13.5f, 0, 14), new Vector3(13.5f, 0, 17.9f), new Vector3(8, 0, 17.9f), new Vector3(8, 0, 14)),
+                Worker("Camp worker", workerClothes, gold, new Vector3(4.6f, 0, 4.1f), -90f,
+                    new Vector3(3.1f, 0, 5.4f), new Vector3(4.35f, 0, 2.0f), new Vector3(9.8f, 0, 1.4f), new Vector3(10.8f, 0, 10.5f), new Vector3(3.0f, 0, 10.5f)),
+                Worker("Loading worker", workerClothes, gold, new Vector3(7.8f, 0, 11.4f), -90f,
+                    new Vector3(2.7f, 0, 11.4f), new Vector3(2.7f, 0, 6.6f), new Vector3(5.6f, 0, 8.8f), new Vector3(12.2f, 0, 10.2f)),
             };
+            BakeNavigation(environment);
             if (!EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), WorksitePath))
                 throw new IOException("Unable to save Worksite Recon.");
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != WorksitePath).ToList();
             scenes.Add(new EditorBuildSettingsScene(WorksitePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             AssetDatabase.SaveAssets();
+        }
+
+        private static ClimbableTree AddLookout(Transform environment, Material bark, Material canopy, Material teal)
+        {
+            Vector3 origin = new Vector3(-6.5f, 0f, 7.85f);
+            var root = new GameObject("Climbable lookout tree").AddComponent<ClimbableTree>();
+            root.transform.SetParent(environment);
+            Tree("Lookout tree", origin + Vector3.forward * 0.40f, 1.7f, bark, canopy, root.transform);
+            Shape("Lookout platform", PrimitiveType.Cube, new Vector3(-5.8f, 3.02f, 7.39f), new Vector3(1.65f, 0.22f, 1.22f), bark, root.transform);
+            for (int i = 0; i < 7; i++)
+                Shape("Climbing hold", PrimitiveType.Cube, new Vector3(-5.8f, 0.4f + 0.42f * i, 6.92f), new Vector3(0.83f, 0.09f, 0.24f), teal, root.transform, false);
+            root.foot = Point("Climb start", new Vector3(-5.8f, 0.05f, 6.28f), 0f);
+            root.railTop = Point("Upper rail", new Vector3(-5.8f, 3.28f, 6.28f), 0f);
+            root.perch = Point("Perch", new Vector3(-5.8f, 3.28f, 7.35f), 0f);
+            root.foot.SetParent(root.transform);
+            root.railTop.SetParent(root.transform);
+            root.perch.SetParent(root.transform);
+            return root;
+        }
+
+        private static AnimalDistraction AddBird(Transform environment, Material feathers, Material gold, Material teal)
+        {
+            var animal = new GameObject("Bird companion / distraction").AddComponent<AnimalDistraction>();
+            animal.roost = Point("Bird roost", new Vector3(-7.25f, 2.8f, -8f), 0f);
+            animal.bird = Point("Bird", animal.roost.position, 0f);
+            Shape("Bird body", PrimitiveType.Sphere, animal.bird.position, new Vector3(0.37f, 0.28f, 0.62f), feathers, animal.bird, false);
+            Shape("Bird wings", PrimitiveType.Cube, animal.bird.position, new Vector3(1.04f, 0.07f, 0.31f), feathers, animal.bird, false);
+            Shape("Bird bill", PrimitiveType.Sphere, animal.bird.position + new Vector3(0f, 0.06f, 0.33f), new Vector3(0.16f, 0.12f, 0.25f), gold, animal.bird, false);
+            animal.lures = new[] { Point("South bird lure", new Vector3(12.4f, 1.8f, 0.8f), 0f),
+                Point("North bird lure", new Vector3(9.9f, 1.8f, 13.7f), 0f) };
+            foreach (Transform lure in animal.lures)
+            {
+                Shape("Lure post", PrimitiveType.Cylinder, lure.position + Vector3.down * 0.9f, new Vector3(0.14f, 0.9f, 0.14f), feathers, environment, false);
+                Shape("Lure marker", PrimitiveType.Sphere, lure.position, Vector3.one * 0.38f, teal, environment, false);
+            }
+            return animal;
+        }
+
+        private static void BakeNavigation(Transform environment)
+        {
+            const string path = "Assets/ForestRecovery/Scenes/WorksiteReconNavMesh.asset";
+            var surface = environment.gameObject.AddComponent<NavMeshSurface>();
+            surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            surface.layerMask = 1 << 0;
+            surface.BuildNavMesh();
+            if (surface.navMeshData == null) throw new InvalidOperationException("Worksite NavMesh bake produced no data.");
+            var existing = AssetDatabase.LoadAssetAtPath<NavMeshData>(path);
+            if (existing != null)
+            {
+                surface.RemoveData();
+                EditorUtility.CopySerialized(surface.navMeshData, existing);
+                surface.navMeshData = existing;
+                surface.AddData();
+            }
+            else AssetDatabase.CreateAsset(surface.navMeshData, path);
         }
 
         private static Transform Point(string name, Vector3 position, float yaw)

@@ -2,7 +2,8 @@
   "name": "ForestRecovery.Editor",
   "rootNamespace": "ForestRecovery.Editor",
   "references": [
-    "ForestRecovery.Runtime"
+    "ForestRecovery.Runtime",
+    "Unity.AI.Navigation"
   ],
   "includePlatforms": [
     "Editor"

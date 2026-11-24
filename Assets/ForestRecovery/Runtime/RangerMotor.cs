@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -10,11 +11,16 @@ namespace ForestRecovery
         public Transform body;
         public float walkSpeed = 4.5f;
         public bool allowCrouch;
+        public bool allowJump;
+        [Min(0.1f)] public float jumpHeight = 1.15f;
         public bool IsCrouching { get; private set; }
+        public bool IsClimbing { get; private set; }
         public bool Grounded => controller != null && controller.isGrounded;
         public Vector3 EyePosition => transform.position + Vector3.up * (IsCrouching ? 0.82f : 1.55f);
+        public event Action<Vector3, float> MadeNoise;
         private CharacterController controller;
         private float fallSpeed;
+        private float stepDistance;
         private float standingHeight;
         private Vector3 standingCenter;
         private Vector3 standingBodyScale;
@@ -30,6 +36,7 @@ namespace ForestRecovery
 
         private void Update()
         {
+            if (IsClimbing) return;
             Vector2 input = Vector2.zero;
             var keyboard = Keyboard.current;
             if (allowCrouch)
@@ -46,10 +53,44 @@ namespace ForestRecovery
             if (direction.sqrMagnitude > 0.001f && body != null)
                 body.rotation = Quaternion.Slerp(body.rotation, Quaternion.LookRotation(direction), 14 * Time.deltaTime);
 
-            if (controller.isGrounded && fallSpeed < 0) fallSpeed = -2;
-            fallSpeed = Mathf.Max(fallSpeed - 22 * Time.deltaTime, -30);
+            const float gravity = 22f;
+            bool wasGrounded = controller.isGrounded;
+            if (wasGrounded && fallSpeed < 0) fallSpeed = -2;
+            if (allowJump && wasGrounded && !IsCrouching && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            {
+                fallSpeed = Mathf.Sqrt(2f * gravity * jumpHeight);
+                MadeNoise?.Invoke(transform.position, 5f);
+            }
+            fallSpeed = Mathf.Max(fallSpeed - gravity * Time.deltaTime, -30);
             float speed = IsCrouching ? walkSpeed * 0.48f : walkSpeed;
-            controller.Move((direction * speed + Vector3.up * fallSpeed) * Time.deltaTime);
+            Vector3 before = transform.position;
+            CollisionFlags contact = controller.Move((direction * speed + Vector3.up * fallSpeed) * Time.deltaTime);
+            if ((contact & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
+            if (allowJump && !wasGrounded && controller.isGrounded && fallSpeed < -5f)
+                MadeNoise?.Invoke(transform.position, 7f);
+            if (wasGrounded && !IsCrouching)
+            {
+                stepDistance += Vector3.ProjectOnPlane(transform.position - before, Vector3.up).magnitude;
+                if (stepDistance >= 1.45f)
+                {
+                    stepDistance = 0f;
+                    MadeNoise?.Invoke(transform.position, 4.5f);
+                }
+            }
+        }
+
+        public void SetClimbing(bool climbing)
+        {
+            IsClimbing = climbing;
+            fallSpeed = 0f;
+            stepDistance = 0f;
+        }
+
+        public bool ClimbTowards(Vector3 point, float speed)
+        {
+            Vector3 delta = point - transform.position;
+            controller.Move(Vector3.ClampMagnitude(delta, speed * Time.deltaTime));
+            return (point - transform.position).sqrMagnitude <= 0.04f;
         }
 
         private void UpdateCrouch(bool requested)
@@ -88,6 +129,8 @@ namespace ForestRecovery
             transform.SetPositionAndRotation(position, rotation);
             if (body != null) body.rotation = rotation;
             fallSpeed = 0f;
+            stepDistance = 0f;
+            IsClimbing = false;
             controller.enabled = true;
         }
     }
