@@ -19,6 +19,8 @@ namespace ForestRecovery
         public GameObject keyPickup;
         public Transform evidenceSubject;
         public Transform extraction;
+        public RangerTreeClimber climber;
+        public AnimalDistraction animal;
         public UnityEvent onMissionCompleted = new UnityEvent();
 
         public WorksiteObjective Objective { get; private set; }
@@ -27,10 +29,13 @@ namespace ForestRecovery
         public float Alert { get; private set; }
         public bool RangerVisible { get; private set; }
         public Texture2D EvidencePhoto => photo;
+        public int DistractionsUsed { get; private set; }
 
         private const float InteractionRange = 2.0f;
         private const float PhotoRange = 13f;
         private WorksiteObjective savedObjective;
+        private int retries;
+        private float peakAlert;
         private string feedback = "Follow the path. Hold Ctrl to duck under the low timber.";
         private Texture2D photo;
         private bool capturing;
@@ -38,7 +43,12 @@ namespace ForestRecovery
         private GUIStyle bodyStyle;
         private GUIStyle markerStyle;
 
-        private void Start() => RestartMission();
+        private void Start()
+        {
+            ranger.MadeNoise += HearRanger;
+            if (animal != null) animal.CalledAtLure += HearAnimal;
+            RestartMission();
+        }
 
         private void Update()
         {
@@ -50,6 +60,7 @@ namespace ForestRecovery
             }
             if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
             {
+                retries++;
                 RetryCheckpoint();
                 return;
             }
@@ -67,6 +78,7 @@ namespace ForestRecovery
             if (keyboard == null) return;
             if (keyboard.eKey.wasPressedThisFrame) Interact();
             if (keyboard.fKey.wasPressedThisFrame) TakeEvidencePhoto();
+            if (keyboard.qKey.wasPressedThisFrame) CommandAnimal();
         }
 
         private void UpdateWorkers()
@@ -80,11 +92,47 @@ namespace ForestRecovery
                 Alert = Mathf.Max(Alert, worker.Suspicion);
                 RangerVisible |= worker.HasLineOfSight;
             }
+            peakAlert = Mathf.Max(peakAlert, Alert);
+            foreach (LoggingWorker worker in workers)
+            {
+                if (worker == null || !worker.HasRadioReport) continue;
+                foreach (LoggingWorker nearby in workers)
+                    if (nearby != null && nearby != worker && Vector3.Distance(nearby.transform.position, worker.transform.position) <= 12f)
+                        nearby.Hear(worker.LastSeen, float.PositiveInfinity, WorkerSignal.Radio);
+            }
             if (Detected)
             {
                 ranger.enabled = false;
                 feedback = "A worker spotted you. R: retry from the last checkpoint.";
             }
+        }
+
+        private void HearRanger(Vector3 position, float radius)
+        {
+            foreach (LoggingWorker worker in workers)
+                if (worker != null) worker.Hear(position, radius, WorkerSignal.Footstep);
+        }
+
+        private void HearAnimal(Vector3 position)
+        {
+            position.y = 0f;
+            foreach (LoggingWorker worker in workers)
+                if (worker != null) worker.Hear(position, 14f, WorkerSignal.Animal);
+            feedback = "The bird called from the lure. Move while the workers investigate.";
+        }
+
+        private void CommandAnimal()
+        {
+            if (animal == null) return;
+            Transform lure = animal.AimAt(missionCamera, ranger.transform.position, 25f);
+            if (animal.Busy || animal.Cooldown > 0f)
+                feedback = "Give the bird a moment before sending another signal.";
+            else if (animal.Send(lure, ranger.transform.position))
+            {
+                DistractionsUsed++;
+                feedback = "Bird dispatched. Wait for it to call from the lure.";
+            }
+            else feedback = "Look toward a teal LURE marker, then press Q.";
         }
 
         private bool Near(Transform point) => (ranger.transform.position - point.position).sqrMagnitude
@@ -105,7 +153,8 @@ namespace ForestRecovery
                 {
                     Objective = WorksiteObjective.Complete;
                     ranger.enabled = false;
-                    feedback = "Safe extraction. Key and evidence secured for reporting.";
+                    string rating = retries > 0 ? "RECOVERED" : peakAlert >= 0.05f ? "ELUDED" : "UNSEEN";
+                    feedback = $"{rating}   |   Key and evidence secured   |   Bird calls used: {DistractionsUsed}";
                     onMissionCompleted.Invoke();
                 }
                 else
@@ -165,6 +214,9 @@ namespace ForestRecovery
 
         public void RestartMission()
         {
+            retries = 0;
+            peakAlert = 0f;
+            DistractionsUsed = 0;
             CheckpointSaved = false;
             savedObjective = WorksiteObjective.TakeKey;
             RetryCheckpoint();
@@ -175,6 +227,8 @@ namespace ForestRecovery
         {
             StopAllCoroutines();
             capturing = false;
+            if (climber != null) climber.CancelClimb();
+            if (animal != null) animal.Recall();
             Objective = savedObjective;
             Detected = false;
             Alert = 0f;
@@ -190,7 +244,12 @@ namespace ForestRecovery
             feedback = CheckpointSaved ? "Restored to the lookout checkpoint." : "Back at the start. Hold Ctrl to duck under the low timber.";
         }
 
-        private void OnDestroy() => ReleasePhoto();
+        private void OnDestroy()
+        {
+            if (ranger != null) ranger.MadeNoise -= HearRanger;
+            if (animal != null) animal.CalledAtLure -= HearAnimal;
+            ReleasePhoto();
+        }
 
         private void ReleasePhoto()
         {
@@ -229,16 +288,20 @@ namespace ForestRecovery
             DrawRect(new Rect(167, 94, 237, 12), new Color(0.2f, 0.27f, 0.28f));
             DrawRect(new Rect(167, 94, 237 * Alert, 12), Color.Lerp(new Color(1f, 0.7f, 0.21f), new Color(1f, 0.21f, 0.13f), Alert));
 
-            DrawRect(new Rect(w - 302, 16, 286, 90), new Color(0.045f, 0.09f, 0.10f, 0.92f));
-            GUI.Label(new Rect(w - 288, 25, 266, 22), "WASD move  /  CTRL crouch", bodyStyle);
-            GUI.Label(new Rect(w - 288, 49, 266, 22), "RMB or arrows look  /  E interact  /  F photo", bodyStyle);
-            GUI.Label(new Rect(w - 288, 73, 266, 22), "R retry  /  T restart mission", bodyStyle);
+            DrawRect(new Rect(w - 302, 16, 286, 144), new Color(0.045f, 0.09f, 0.10f, 0.92f));
+            GUI.Label(new Rect(w - 288, 25, 266, 22), "WASD move  /  CTRL crouch  /  SPACE jump", bodyStyle);
+            GUI.Label(new Rect(w - 288, 50, 266, 22), "RMB or arrows look  /  C climb or descend", bodyStyle);
+            GUI.Label(new Rect(w - 288, 75, 266, 22), "E interact  /  F photo  /  Q send bird", bodyStyle);
+            GUI.Label(new Rect(w - 288, 100, 266, 22), "R retry  /  T restart mission", bodyStyle);
+            if (animal != null)
+                GUI.Label(new Rect(w - 288, 125, 266, 22), animal.Busy ? "BIRD IN FLIGHT"
+                    : animal.Cooldown > 0f ? $"BIRD READY IN {Mathf.CeilToInt(animal.Cooldown)}s" : "BIRD READY", bodyStyle);
 
             if (photo != null)
             {
-                DrawRect(new Rect(w - 202, 118, 186, 125), new Color(0.045f, 0.09f, 0.10f, 0.92f));
-                GUI.DrawTexture(new Rect(w - 195, 125, 172, 88), photo, ScaleMode.ScaleToFit);
-                GUI.Label(new Rect(w - 195, 215, 172, 20), "EVIDENCE SECURED", markerStyle);
+                DrawRect(new Rect(w - 202, 172, 186, 125), new Color(0.045f, 0.09f, 0.10f, 0.92f));
+                GUI.DrawTexture(new Rect(w - 195, 179, 172, 88), photo, ScaleMode.ScaleToFit);
+                GUI.Label(new Rect(w - 195, 269, 172, 20), "EVIDENCE SECURED", markerStyle);
             }
 
             if (!Detected && Objective != WorksiteObjective.Complete)
@@ -251,6 +314,18 @@ namespace ForestRecovery
                     Marker(checkpoint.position + Vector3.up * 0.7f, "LOOKOUT CHECKPOINT", scale, w, h);
                 if (Objective == WorksiteObjective.ReachExtraction)
                     Marker(extraction.position + Vector3.up * 0.7f, "EXTRACTION  [E]", scale, w, h);
+                if (climber != null)
+                {
+                    ClimbableTree tree = climber.InteractiveTree;
+                    if (tree != null)
+                        Marker(ranger.EyePosition + ranger.transform.forward, climber.IsOnPerch(tree) ? "DESCEND  [C]" : "CLIMB  [C]", scale, w, h);
+                }
+                if (animal != null && !animal.Busy && animal.Cooldown <= 0f)
+                {
+                    Transform aimed = animal.AimAt(missionCamera, ranger.transform.position, 25f);
+                    foreach (Transform lure in animal.lures)
+                        Marker(lure.position, lure == aimed ? "SEND BIRD  [Q]" : "BIRD LURE", scale, w, h);
+                }
             }
 
             DrawRect(new Rect(16, h - 70, w - 32, 54), new Color(0.045f, 0.09f, 0.10f, 0.92f));
@@ -265,7 +340,9 @@ namespace ForestRecovery
             if (screen.z <= 0f) return;
             float x = screen.x / scale;
             float y = height - screen.y / scale;
-            if (x < 0f || x > width || y < 128f || y > height - 70f) return;
+            if (x < 0f || x > width || y < 0f || y > height - 70f) return;
+            if (x < 516f) y = Mathf.Max(y, 151f);
+            if (x > width - 396f) y = Mathf.Max(y, 183f);
             x = Mathf.Clamp(x, 100f, width - 100f);
             DrawRect(new Rect(x - 96f, y - 22f, 192f, 22f), new Color(0.045f, 0.09f, 0.10f, 0.85f));
             GUI.Label(new Rect(x - 96f, y - 22f, 192f, 22f), label, markerStyle);

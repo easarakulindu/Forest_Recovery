@@ -78,6 +78,12 @@ namespace ForestRecovery.Tests
             yield return Press(Key.F);
             Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.TakeKey), "Extraction and photos start gated.");
 
+            yield return Press(Key.Space);
+            yield return Frames(14);
+            Assert.That(mission.ranger.transform.position.y, Is.GreaterThan(0.65f), "Space gives the grounded ranger upward velocity.");
+            yield return Frames(28);
+            Assert.That(mission.ranger.Grounded, Is.True);
+
             yield return WalkToZ(-6.45f, Key.W);
             Keys(Key.W);
             yield return Frames(30);
@@ -85,26 +91,40 @@ namespace ForestRecovery.Tests
             yield return WalkToZ(-5.6f, Key.W, true);
             yield return Frames(3);
             Assert.That(mission.ranger.IsCrouching, Is.True, "Releasing Ctrl under the beam must not force the ranger upright.");
-            yield return WalkToZ(-2.3f, Key.W);
+            yield return WalkToZ(0.55f, Key.W, true);
+
+            mission.followCamera.SnapTo(90f);
+            yield return Frames(10);
+            yield return Press(Key.Q);
+            Assert.That(mission.DistractionsUsed, Is.EqualTo(1), "Ranger can target the south lure.");
+            yield return Press(Key.Q);
+            Assert.That(mission.DistractionsUsed, Is.EqualTo(1), "Repeated calls respect the active flight and cooldown.");
+            yield return Frames(94);
+            Assert.That(System.Array.Exists(mission.workers, w => w.State == WorkerState.Investigate &&
+                w.LastHeardSignal == WorkerSignal.Animal && w.HasPlannedPath), Is.True, "A worker should navigate toward the animal call.");
+
+            mission.followCamera.SnapTo(0f);
+            yield return Frames(4);
+            yield return WalkToX(1.55f, Key.D, true);
+            yield return WalkToZ(2.95f, Key.W, true);
             yield return Press(Key.E);
             Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.PhotographDamage));
             Assert.That(mission.keyPickup.activeSelf, Is.False);
-            Keys(Key.RightArrow);
-            yield return Frames(62);
-            yield return Press(Key.F);
-            Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.PhotographDamage), "The subject is outside the camera frame.");
-            Keys(Key.LeftArrow);
-            yield return Frames(62);
-            Keys();
-            yield return Frames(6);
-
-            yield return WalkToZ(2.35f, Key.W);
+            yield return WalkToZ(1.25f, Key.S, true);
+            yield return WalkToX(-5.0f, Key.A, true);
+            yield return WalkToZ(4.5f, Key.W, true);
             Assert.That(mission.CheckpointSaved, Is.True);
-            Keys(Key.RightArrow);
-            yield return Frames(15);
-            Keys();
-            yield return Frames(6);
-            Assert.That(mission.CanFrameEvidence(), Is.True, "The lookout can see and frame the subject.");
+            Assert.That(mission.CanFrameEvidence(), Is.False, "The evidence screen blocks the safe ground route.");
+
+            yield return WalkToX(-5.8f, Key.A, true);
+            yield return WalkToZ(6.02f, Key.W, true);
+            yield return Press(Key.C);
+            yield return Frames(105);
+            Assert.That(mission.climber.IsOnPerch(mission.climber.trees[0]), Is.True,
+                $"Player should reach the perch. Position: {mission.ranger.transform.position}");
+            mission.followCamera.SnapTo(28f);
+            yield return Frames(10);
+            Assert.That(mission.CanFrameEvidence(), Is.True, "The perch can see and frame evidence above the screen.");
             yield return Press(Key.F);
             Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.ReachExtraction));
             if (!Application.isBatchMode)
@@ -122,10 +142,12 @@ namespace ForestRecovery.Tests
                 }
             }
 
-            Keys(Key.LeftArrow);
-            yield return Frames(15);
-            Keys();
+            yield return Press(Key.C);
+            yield return Frames(105);
+            Assert.That(mission.ranger.transform.position.y, Is.LessThan(0.3f), "The ranger descends with C.");
+            mission.followCamera.SnapTo(0f);
             yield return Frames(6);
+            yield return WalkToX(-5f, Key.D);
             yield return WalkToZ(-4.7f, Key.S);
             yield return WalkToZ(-6.45f, Key.S, true);
             yield return WalkToZ(-9.5f, Key.S);
@@ -155,7 +177,10 @@ namespace ForestRecovery.Tests
             Assert.That(worker.HasLineOfSight, Is.False);
             Assert.That(mission.Detected, Is.False);
             Assert.That(mission.Alert, Is.LessThan(0.05f));
+            Assert.That(worker.LastSeen.x, Is.EqualTo(-1.55f).Within(0.2f));
+            Assert.That(worker.State, Is.EqualTo(WorkerState.Investigate));
 
+            worker.transform.SetPositionAndRotation(new Vector3(2.1f, 0, 4), Quaternion.Euler(0, -90, 0));
             Keys();
             yield return Frames(105);
             Assert.That(mission.Detected, Is.True);
@@ -169,14 +194,16 @@ namespace ForestRecovery.Tests
         [UnityTest]
         public IEnumerator RetryPreservesTheKeyAndClearsUnbankedEvidence()
         {
-            yield return WalkToZ(-6.45f, Key.W);
-            yield return WalkToZ(-4.7f, Key.W, true);
-            yield return WalkToZ(-2.3f, Key.W);
+            SendRanger(new Vector3(1.52f, 0.03f, 3.3f));
             yield return Press(Key.E);
-            yield return WalkToZ(2.35f, Key.W);
+            Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.PhotographDamage));
+            SendRanger(mission.checkpoint.position);
+            yield return Frames(5);
             Assert.That(mission.CheckpointSaved, Is.True);
             yield return Press(Key.R);
-            yield return Frames(5);
+            SendRanger(mission.climber.trees[0].perch.position);
+            mission.followCamera.SnapTo(28f);
+            yield return Frames(8);
             Assert.That(mission.CanFrameEvidence(), Is.True);
             yield return Press(Key.F);
             Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.ReachExtraction));
@@ -193,6 +220,30 @@ namespace ForestRecovery.Tests
             Assert.That(mission.keyPickup.activeSelf, Is.True);
         }
 
+        [UnityTest]
+        public IEnumerator WorkerRadiosASecondWorkerUsingItsLastSightPosition()
+        {
+            LoggingWorker spotter = mission.workers[0];
+            LoggingWorker responder = mission.workers[1];
+            spotter.waypoints = responder.waypoints = System.Array.Empty<Transform>();
+            spotter.transform.SetPositionAndRotation(new Vector3(-1, 0, -8), Quaternion.Euler(0, -90, 0));
+            responder.transform.SetPositionAndRotation(new Vector3(3, 0, -8), Quaternion.Euler(0, 90, 0));
+            SendRanger(new Vector3(-5, 0.04f, -8));
+            yield return Frames(49);
+            Assert.That(spotter.HasLineOfSight, Is.True);
+            Assert.That(mission.Detected, Is.False);
+            Assert.That(responder.State, Is.EqualTo(WorkerState.Investigate));
+            Assert.That(responder.LastHeardSignal, Is.EqualTo(WorkerSignal.Radio));
+            Assert.That(responder.HasPlannedPath, Is.True);
+            Assert.That(responder.HasLineOfSight, Is.False);
+        }
+
+        private void SendRanger(Vector3 position)
+        {
+            mission.ranger.ResetAt(position, Quaternion.identity);
+            Physics.SyncTransforms();
+        }
+
         private void Keys(params Key[] keys) => InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys));
 
         private IEnumerator Press(Key key)
@@ -203,20 +254,32 @@ namespace ForestRecovery.Tests
             yield return Frames(2);
         }
 
-        private IEnumerator WalkToZ(float target, Key key, bool crouching = false)
+        private IEnumerator WalkToZ(float target, Key key, bool crouching = false) =>
+            WalkTo(target, key, crouching, useX: false);
+
+        private IEnumerator WalkToX(float target, Key key, bool crouching = false) =>
+            WalkTo(target, key, crouching, useX: true);
+
+        private IEnumerator WalkTo(float target, Key key, bool crouching, bool useX)
         {
             if (crouching) Keys(key, Key.LeftCtrl);
             else Keys(key);
-            for (int i = 0; i < 250; i++)
+            bool positive = key == Key.W || key == Key.D;
+            for (int i = 0; i < 430; i++)
             {
-                Assert.That(mission.Detected, Is.False, "Ranger was detected on the authored lookout route.");
-                float z = mission.ranger.transform.position.z;
-                if (key == Key.W ? z >= target : z <= target) break;
+                Assert.That(mission.Detected, Is.False,
+                    $"Detected en route to {key} {target}. At {mission.ranger.transform.position}, objective {mission.Objective}. " +
+                    $"Workers: {mission.workers[0].State} at {mission.workers[0].transform.position}, " +
+                    $"{mission.workers[1].State} at {mission.workers[1].transform.position}.");
+                Vector3 position = mission.ranger.transform.position;
+                float value = useX ? position.x : position.z;
+                if (positive ? value >= target : value <= target) break;
                 yield return null;
             }
             Keys();
             yield return Frames(2);
-            Assert.That(mission.ranger.transform.position.z, Is.EqualTo(target).Within(0.35f));
+            Vector3 final = mission.ranger.transform.position;
+            Assert.That(useX ? final.x : final.z, Is.EqualTo(target).Within(0.4f), $"Expected to reach {key} {target}. At {final}.");
         }
 
         private static IEnumerator Frames(int count)
