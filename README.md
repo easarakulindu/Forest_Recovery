@@ -1,5 +1,7 @@
 # Forest Recovery — Stage 1
 
+**Role 1 playable mission:** In Unity choose **Forest Recovery → Open Worksite Recon**, then press Play. See [mission controls, team handoff and learning guide](Documentation/WORKSITE_RECON.md).
+
 A small university Unity prototype about restoring a damaged forest. This version deliberately keeps one short loop: **move → collect a seed → plant a tree → improve forest health**.
 
 ## Open and play

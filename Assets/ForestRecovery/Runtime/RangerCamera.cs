@@ -6,6 +6,7 @@ namespace ForestRecovery
     public sealed class RangerCamera : MonoBehaviour
     {
         public Transform target;
+        public RangerMotor ranger;
         public float distance = 7;
         public float yaw;
         public float pitch = 32;
@@ -35,7 +36,8 @@ namespace ForestRecovery
                 yaw += ((keyboard.rightArrowKey.isPressed ? 1 : 0) -
                     (keyboard.leftArrowKey.isPressed ? 1 : 0)) * 100 * Time.deltaTime;
             }
-            Vector3 focus = target.position + Vector3.up * 1.25f;
+            float focusHeight = ranger != null && ranger.IsCrouching ? 0.8f : 1.25f;
+            Vector3 focus = target.position + Vector3.up * focusHeight;
             smoothedFocus = initialized ? Vector3.Lerp(smoothedFocus, focus, 1 - Mathf.Exp(-14 * Time.deltaTime)) : focus;
             initialized = true;
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0);
@@ -46,6 +48,13 @@ namespace ForestRecovery
                 distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 length = Mathf.Max(0.35f, hit.distance - 0.12f);
             transform.SetPositionAndRotation(smoothedFocus + backward * length, rotation);
+        }
+
+        public void SnapTo(float heading)
+        {
+            yaw = heading;
+            pitch = 32f;
+            initialized = false;
         }
 
         private void OnDisable()
