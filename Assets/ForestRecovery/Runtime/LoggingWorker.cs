@@ -4,7 +4,7 @@ using UnityEngine.AI;
 namespace ForestRecovery
 {
     public enum WorkerState { Patrol, Suspicious, Investigate, Search, Return, Alerted }
-    public enum WorkerSignal { Footstep, Animal, Radio }
+    public enum WorkerSignal { Footstep, Animal, Radio, Equipment }
 
     public sealed class LoggingWorker : MonoBehaviour
     {
@@ -36,6 +36,9 @@ namespace ForestRecovery
         private float waiting;
         private float radioCooldown;
         private MaterialPropertyBlock lampColor;
+        private Color lastLampColor;
+        private float chaseUpdate;
+        private Vector3 chaseGoal;
 
         private void Awake()
         {
@@ -57,6 +60,7 @@ namespace ForestRecovery
             HasRadioReport = false;
             radioCooldown = 0f;
             waiting = 0f;
+            chaseUpdate = 0f;
             ChangeState(WorkerState.Patrol);
             RefreshLamp();
         }
@@ -71,11 +75,11 @@ namespace ForestRecovery
             ChangeState(WorkerState.Investigate);
         }
 
-        public bool Tick(RangerMotor ranger, float seconds)
+        public bool Tick(RangerMotor ranger, float seconds, bool concealed = false)
         {
             HasRadioReport = false;
             radioCooldown = Mathf.Max(0f, radioCooldown - seconds);
-            HasLineOfSight = CanSee(ranger);
+            HasLineOfSight = !concealed && CanSee(ranger);
             if (HasLineOfSight)
             {
                 LastSeen = ranger.transform.position;
@@ -104,6 +108,40 @@ namespace ForestRecovery
 
             RefreshLamp();
             return State == WorkerState.Alerted;
+        }
+
+        internal bool Pursue(Vector3 player, Vector3 playerEye, float seconds, int index, bool active)
+        {
+            if (State != WorkerState.Alerted)
+            {
+                ChangeState(WorkerState.Alerted);
+                Suspicion = 1f;
+                chaseUpdate = (index % 13) * .041f;
+                chaseGoal = transform.position;
+                RefreshLamp();
+            }
+            if (!active) return false;
+            chaseUpdate -= seconds;
+            if (chaseUpdate <= 0f)
+            {
+                chaseUpdate = .62f + (index % 7) * .046f;
+                float angle = index * 2.399963f;
+                float spread = FlatDistance(player) > 6f ? (index % 5) * .42f : 0f;
+                chaseGoal = player + new Vector3(Mathf.Cos(angle) * spread, 0f, Mathf.Sin(angle) * spread);
+                chaseGoal.y = 0f;
+            }
+            MoveTo(chaseGoal, Mathf.Clamp(walkSpeed * 1.78f, 2.65f, 4.25f), seconds);
+            return FlatDistance(player) <= .77f && Mathf.Abs(player.y - transform.position.y) < 1.25f &&
+                !Physics.Linecast(transform.position + Vector3.up * 1.22f, playerEye,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        }
+
+        internal void EndPursuit()
+        {
+            if (State != WorkerState.Alerted) return;
+            Suspicion = 0f;
+            ChangeState(WorkerState.Return);
+            RefreshLamp();
         }
 
         private bool CanSee(RangerMotor ranger)
@@ -215,6 +253,8 @@ namespace ForestRecovery
             Color color = State == WorkerState.Patrol ? new Color(0.52f, 1f, 0.65f)
                 : State == WorkerState.Investigate && LastHeardSignal == WorkerSignal.Animal ? new Color(0.26f, 0.9f, 1f)
                 : Color.Lerp(new Color(1f, 0.74f, 0.14f), new Color(1f, 0.14f, 0.1f), Suspicion);
+            if (color == lastLampColor) return;
+            lastLampColor = color;
             lampColor.SetColor("_BaseColor", color);
             statusLamp.SetPropertyBlock(lampColor);
         }
