@@ -29,5 +29,11 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/ForestRecovery/Scenes/ForestMap.unity
     guid: d81cbb57e5415ef4aa3b9ba221f539a8
+  - enabled: 1
+    path: Assets/Scenes/Stage1/Stage1_RecoveryZone.unity
+    guid: 4a58bbbdc5b50f84db6eba7258235d58
+  - enabled: 1
+    path: Assets/Scenes/Stage2/Stage2_LoggingWorkplace.unity
+    guid: 5b348afefe91f734180fd0b6b5699f58
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
