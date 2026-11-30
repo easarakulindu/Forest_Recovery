@@ -119,7 +119,22 @@ namespace ForestRecovery.Tests
             yield return WalkToX(-5.8f, Key.A, true);
             yield return WalkToZ(6.02f, Key.W, true);
             yield return Press(Key.C);
-            yield return Frames(105);
+            yield return Frames(16);
+            Assert.That(mission.ranger.IsClimbing, Is.True, "C grabs the bark.");
+            float grabHeight = mission.ranger.transform.position.y;
+            Keys(Key.W);
+            yield return Frames(23);
+            Keys();
+            yield return Frames(5);
+            float holdHeight = mission.ranger.transform.position.y;
+            Assert.That(holdHeight, Is.GreaterThan(grabHeight + .6f));
+            yield return Frames(12);
+            Assert.That(mission.ranger.transform.position.y, Is.EqualTo(holdHeight).Within(.04f),
+                "Releasing W holds position on the trunk.");
+            Keys(Key.W);
+            for (int i = 0; i < 105 && mission.ranger.IsClimbing; i++) yield return null;
+            Keys();
+            yield return Frames(4);
             Assert.That(mission.climber.IsOnPerch(mission.climber.trees[0]), Is.True,
                 $"Player should reach the perch. Position: {mission.ranger.transform.position}");
             mission.followCamera.SnapTo(28f);
@@ -143,8 +158,11 @@ namespace ForestRecovery.Tests
             }
 
             yield return Press(Key.C);
-            yield return Frames(105);
-            Assert.That(mission.ranger.transform.position.y, Is.LessThan(0.3f), "The ranger descends with C.");
+            Keys(Key.S);
+            for (int i = 0; i < 115 && mission.ranger.IsClimbing; i++) yield return null;
+            Keys();
+            yield return Frames(4);
+            Assert.That(mission.ranger.transform.position.y, Is.LessThan(0.3f), "The ranger descends with S.");
             mission.followCamera.SnapTo(0f);
             yield return Frames(6);
             yield return WalkToX(-5f, Key.D);
@@ -156,6 +174,23 @@ namespace ForestRecovery.Tests
             Assert.That(mission.Objective, Is.EqualTo(WorksiteObjective.Complete));
             Assert.That(completionCount, Is.EqualTo(1), "The progression hook fires once per attempt.");
             Assert.That(Vector3.Distance(workerStart, mission.workers[0].transform.position), Is.GreaterThan(1f));
+        }
+
+        [UnityTest]
+        public IEnumerator CameraCanLookAboveTheHorizonWithoutMovingThroughTheGround()
+        {
+            Keys(Key.UpArrow);
+            yield return Frames(65);
+            Keys();
+            yield return Frames(2);
+            Assert.That(mission.missionCamera.transform.forward.y, Is.GreaterThan(.65f));
+            Assert.That(mission.missionCamera.transform.position.y, Is.GreaterThan(.1f));
+
+            Keys(Key.DownArrow);
+            yield return Frames(80);
+            Keys();
+            yield return Frames(2);
+            Assert.That(mission.missionCamera.transform.forward.y, Is.LessThan(-.5f));
         }
 
         [UnityTest]

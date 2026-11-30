@@ -12,6 +12,7 @@ namespace ForestRecovery
         public float walkSpeed = 4.5f;
         public bool allowCrouch;
         public bool allowJump;
+        public bool allowSprint;
         [Min(0.1f)] public float jumpHeight = 1.15f;
         public bool IsCrouching { get; private set; }
         public bool IsClimbing { get; private set; }
@@ -24,6 +25,7 @@ namespace ForestRecovery
         private float standingHeight;
         private Vector3 standingCenter;
         private Vector3 standingBodyScale;
+        private bool spawnCrouch;
         private readonly Collider[] clearance = new Collider[8];
 
         private void Awake()
@@ -39,13 +41,15 @@ namespace ForestRecovery
             if (IsClimbing) return;
             Vector2 input = Vector2.zero;
             var keyboard = Keyboard.current;
-            if (allowCrouch)
-                UpdateCrouch(keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed));
             if (keyboard != null)
             {
                 input.x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
                 input.y = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
             }
+            bool holdingCrouch = keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
+            if (holdingCrouch || input.sqrMagnitude > 0f || (keyboard != null && keyboard.spaceKey.isPressed))
+                spawnCrouch = false;
+            if (allowCrouch) UpdateCrouch(spawnCrouch || holdingCrouch);
             // Clamp prevents diagonal movement from being faster than straight movement.
             Vector3 direction = Vector3.ClampMagnitude(new Vector3(input.x, 0, input.y), 1);
             if (cameraTransform != null)
@@ -63,6 +67,9 @@ namespace ForestRecovery
             }
             fallSpeed = Mathf.Max(fallSpeed - gravity * Time.deltaTime, -30);
             float speed = IsCrouching ? walkSpeed * 0.48f : walkSpeed;
+            if (allowSprint && !IsCrouching && keyboard != null &&
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed))
+                speed *= 1.37f;
             Vector3 before = transform.position;
             CollisionFlags contact = controller.Move((direction * speed + Vector3.up * fallSpeed) * Time.deltaTime);
             if ((contact & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
@@ -81,16 +88,28 @@ namespace ForestRecovery
 
         public void SetClimbing(bool climbing)
         {
+            if (climbing)
+            {
+                spawnCrouch = false;
+                UpdateCrouch(false);
+            }
             IsClimbing = climbing;
             fallSpeed = 0f;
             stepDistance = 0f;
+        }
+
+        public void FaceClimbSurface(Vector3 direction)
+        {
+            Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
+            if (body != null && horizontal.sqrMagnitude > 0.001f)
+                body.rotation = Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(horizontal), 540f * Time.deltaTime);
         }
 
         public bool ClimbTowards(Vector3 point, float speed)
         {
             Vector3 delta = point - transform.position;
             controller.Move(Vector3.ClampMagnitude(delta, speed * Time.deltaTime));
-            return (point - transform.position).sqrMagnitude <= 0.04f;
+            return (point - transform.position).sqrMagnitude <= 0.0064f;
         }
 
         private void UpdateCrouch(bool requested)
@@ -123,7 +142,7 @@ namespace ForestRecovery
             return true;
         }
 
-        public void ResetAt(Vector3 position, Quaternion rotation)
+        public void ResetAt(Vector3 position, Quaternion rotation, bool crouched = false)
         {
             controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
@@ -132,6 +151,8 @@ namespace ForestRecovery
             stepDistance = 0f;
             IsClimbing = false;
             controller.enabled = true;
+            spawnCrouch = crouched;
+            if (allowCrouch) UpdateCrouch(crouched);
         }
     }
 }

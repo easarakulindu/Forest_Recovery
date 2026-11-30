@@ -6,6 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/ForestRecovery/Scenes/Mission01_FortifiedWorksite.unity
+    guid: beb9c56cda3616fb19ca1487740b6d54
+  - enabled: 1
+    path: Assets/ForestRecovery/Scenes/Mission01_RainyWorksite.unity
+    guid: 8c8724b351bc909f49becd1bbc09d081
+  - enabled: 1
     path: Assets/ForestRecovery/Scenes/Stage01_Greybox.unity
     guid: b5c176e20a9e4af628309d925bed7f88
   - enabled: 1

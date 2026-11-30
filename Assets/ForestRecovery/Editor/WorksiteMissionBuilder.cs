@@ -42,7 +42,6 @@ namespace ForestRecovery.Editor
             var moss = Material("Healthy moss", new Color(0.25f, 0.43f, 0.28f));
             var earth = Material("Damaged earth", new Color(0.48f, 0.36f, 0.24f));
             var bark = Material("Bark", new Color(0.28f, 0.20f, 0.13f));
-            var canopy = Material("Canopy", new Color(0.15f, 0.36f, 0.23f));
             var stone = Material("Stone", new Color(0.43f, 0.49f, 0.46f));
             var gold = Material("Seed gold", new Color(1f, 0.76f, 0.19f));
             var teal = Material("Worksite teal", new Color(0.14f, 0.68f, 0.67f));
@@ -58,10 +57,7 @@ namespace ForestRecovery.Editor
             Shape("West ridge", PrimitiveType.Cube, new Vector3(-16.5f, 0.8f, 3), new Vector3(1, 1.6f, 36), stone, environment);
             Shape("East ridge", PrimitiveType.Cube, new Vector3(16.5f, 0.8f, 3), new Vector3(1, 1.6f, 36), stone, environment);
 
-            Vector3[] trees = { new Vector3(-8, 0, -10), new Vector3(-11, 0, -8), new Vector3(-12, 0, -1),
-                new Vector3(-10, 0, 7), new Vector3(-14, 0, 10), new Vector3(-8, 0, 15),
-                new Vector3(-2, 0, 17), new Vector3(2, 0, 16), new Vector3(15, 0, -7) };
-            foreach (var point in trees) Tree("Forest pine", point, 1f, bark, canopy, environment);
+            WorksiteWoodland.Populate(environment);
             Shape("Low cover / timber barrier", PrimitiveType.Cube, new Vector3(0, 0.58f, 4), new Vector3(0.72f, 1.16f, 3.6f), bark, environment);
             var crossbeam = Shape("Low timber crossing / hold Ctrl", PrimitiveType.Cylinder,
                 new Vector3(-5f, 1.47f, -5.6f), new Vector3(0.5f, 1.75f, 0.5f), bark, environment);
@@ -87,7 +83,7 @@ namespace ForestRecovery.Editor
                 new Vector3(0.36f, 0.18f, 0.6f), gold, environment, false);
 
             Shape("Evidence screen / climb or go around", PrimitiveType.Cube, new Vector3(-3.8f, 1.13f, 8.6f), new Vector3(6.0f, 2.26f, 0.7f), bark, environment);
-            var lookout = AddLookout(environment, bark, canopy, teal);
+            var lookout = AddLookout(environment);
             mission.climber = mission.ranger.gameObject.AddComponent<RangerTreeClimber>();
             mission.climber.ranger = mission.ranger;
             mission.climber.trees = new[] { lookout };
@@ -99,6 +95,7 @@ namespace ForestRecovery.Editor
             var log = Shape("Felled timber", PrimitiveType.Cylinder, new Vector3(-3.7f, 0.38f, 13.4f), new Vector3(0.72f, 2.1f, 0.72f), bark, environment);
             log.transform.rotation = Quaternion.Euler(0, 0, 90);
 
+            WorksiteWoodland.ApplyCutTimber(environment);
             mission.workers = new[]
             {
                 Worker("Camp worker", workerClothes, gold, new Vector3(4.6f, 0, 4.1f), -90f,
@@ -115,22 +112,14 @@ namespace ForestRecovery.Editor
             AssetDatabase.SaveAssets();
         }
 
-        private static ClimbableTree AddLookout(Transform environment, Material bark, Material canopy, Material teal)
+        private static ClimbableTree AddLookout(Transform environment)
         {
-            Vector3 origin = new Vector3(-6.5f, 0f, 7.85f);
-            var root = new GameObject("Climbable lookout tree").AddComponent<ClimbableTree>();
-            root.transform.SetParent(environment);
-            Tree("Lookout tree", origin + Vector3.forward * 0.40f, 1.7f, bark, canopy, root.transform);
-            Shape("Lookout platform", PrimitiveType.Cube, new Vector3(-5.8f, 3.02f, 7.39f), new Vector3(1.65f, 0.22f, 1.22f), bark, root.transform);
-            for (int i = 0; i < 7; i++)
-                Shape("Climbing hold", PrimitiveType.Cube, new Vector3(-5.8f, 0.4f + 0.42f * i, 6.92f), new Vector3(0.83f, 0.09f, 0.24f), teal, root.transform, false);
-            root.foot = Point("Climb start", new Vector3(-5.8f, 0.05f, 6.28f), 0f);
-            root.railTop = Point("Upper rail", new Vector3(-5.8f, 3.28f, 6.28f), 0f);
-            root.perch = Point("Perch", new Vector3(-5.8f, 3.28f, 7.35f), 0f);
-            root.foot.SetParent(root.transform);
-            root.railTop.SetParent(root.transform);
-            root.perch.SetParent(root.transform);
-            return root;
+            const string lookoutPath = "Assets/ForestRecovery/Art/LookoutTree/ClimbableSpruceLookout.prefab";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(lookoutPath);
+            if (prefab == null) throw new InvalidOperationException("Missing the climbable lookout prefab.");
+            var lookout = (GameObject)PrefabUtility.InstantiatePrefab(prefab, environment);
+            lookout.transform.position = new Vector3(-6.5f, 0f, 8.25f);
+            return lookout.GetComponent<ClimbableTree>();
         }
 
         private static AnimalDistraction AddBird(Transform environment, Material feathers, Material gold, Material teal)
@@ -151,23 +140,31 @@ namespace ForestRecovery.Editor
             return animal;
         }
 
-        private static void BakeNavigation(Transform environment)
+        internal static void BakeNavigation(Transform environment, string path = "Assets/ForestRecovery/Scenes/WorksiteReconNavMesh.asset")
         {
-            const string path = "Assets/ForestRecovery/Scenes/WorksiteReconNavMesh.asset";
-            var surface = environment.gameObject.AddComponent<NavMeshSurface>();
-            surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
-            surface.layerMask = 1 << 0;
-            surface.BuildNavMesh();
-            if (surface.navMeshData == null) throw new InvalidOperationException("Worksite NavMesh bake produced no data.");
-            var existing = AssetDatabase.LoadAssetAtPath<NavMeshData>(path);
-            if (existing != null)
+            if (!environment.TryGetComponent(out NavMeshSurface surface))
             {
-                surface.RemoveData();
-                EditorUtility.CopySerialized(surface.navMeshData, existing);
-                surface.navMeshData = existing;
-                surface.AddData();
+                surface = environment.gameObject.AddComponent<NavMeshSurface>();
+                surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+                surface.layerMask = 1 << 0;
             }
-            else AssetDatabase.CreateAsset(surface.navMeshData, path);
+
+            surface.BuildNavMesh();
+            var baked = surface.navMeshData;
+            if (baked == null) throw new InvalidOperationException("Worksite NavMesh bake produced no data.");
+            var existing = AssetDatabase.LoadAssetAtPath<NavMeshData>(path);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(baked, path);
+                return;
+            }
+
+            surface.RemoveData();
+            EditorUtility.CopySerialized(baked, existing);
+            surface.navMeshData = existing;
+            surface.AddData();
+            EditorUtility.SetDirty(existing);
+            UnityEngine.Object.DestroyImmediate(baked);
         }
 
         private static Transform Point(string name, Vector3 position, float yaw)
@@ -177,7 +174,7 @@ namespace ForestRecovery.Editor
             return point;
         }
 
-        private static LoggingWorker Worker(string name, Material clothes, Material helmet, Vector3 start, float yaw, params Vector3[] route)
+        internal static LoggingWorker Worker(string name, Material clothes, Material helmet, Vector3 start, float yaw, params Vector3[] route)
         {
             var actor = Point(name, start, 0f);
             // Both actor roots use Ignore Raycast. Primitive actor models have no physical colliders.

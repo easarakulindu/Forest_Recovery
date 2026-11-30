@@ -10,6 +10,12 @@ namespace ForestRecovery
         public float distance = 7;
         public float yaw;
         public float pitch = 32;
+
+        private const float MinPitch = -55f;
+        private const float MaxPitch = 65f;
+        private const float MouseSensitivity = 0.15f;
+        private const float KeyboardOrbitSpeed = 100f;
+
         private Vector3 smoothedFocus;
         private bool initialized;
         private bool lookSuppressed;
@@ -28,14 +34,19 @@ namespace ForestRecovery
             if (looking)
             {
                 Vector2 delta = mouse.delta.ReadValue();
-                yaw += delta.x * 0.15f;
-                pitch = Mathf.Clamp(pitch - delta.y * 0.15f, 12, 65);
+                yaw += delta.x * MouseSensitivity;
+                pitch -= delta.y * MouseSensitivity;
             }
             if (keyboard != null)
             {
+                float orbitStep = KeyboardOrbitSpeed * Time.deltaTime;
                 yaw += ((keyboard.rightArrowKey.isPressed ? 1 : 0) -
-                    (keyboard.leftArrowKey.isPressed ? 1 : 0)) * 100 * Time.deltaTime;
+                    (keyboard.leftArrowKey.isPressed ? 1 : 0)) * orbitStep;
+                pitch += ((keyboard.downArrowKey.isPressed ? 1 : 0) -
+                    (keyboard.upArrowKey.isPressed ? 1 : 0)) * orbitStep;
             }
+
+            pitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
             float focusHeight = ranger != null && ranger.IsCrouching ? 0.8f : 1.25f;
             Vector3 focus = target.position + Vector3.up * focusHeight;
             smoothedFocus = initialized ? Vector3.Lerp(smoothedFocus, focus, 1 - Mathf.Exp(-14 * Time.deltaTime)) : focus;
