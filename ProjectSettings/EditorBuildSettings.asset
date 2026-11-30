@@ -20,5 +20,14 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/ForestRecovery/Scenes/WorksiteRecon.unity
     guid: fffd2e08b2246ee3397870c9a3b2240a
+  - enabled: 1
+    path: Assets/ForestRecovery/Scenes/Mission01.unity
+    guid: a8bb291b2ca6e8f45ab1c9d8f673e4d2
+  - enabled: 1
+    path: Assets/ForestRecovery/Scenes/Mission02.unity
+    guid: 043ee1d98a1b76b43944da83dd09db3d
+  - enabled: 1
+    path: Assets/ForestRecovery/Scenes/ForestMap.unity
+    guid: d81cbb57e5415ef4aa3b9ba221f539a8
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
