@@ -1,0 +1,857 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using static ForestRecovery.Editor.ForestPrototypeBuilder;
+using Object = UnityEngine.Object;
+using Task = ForestRecovery.WorksiteOperation.Task;
+using Action = ForestRecovery.WorksiteOperation.ActionKind;
+using Gate = ForestRecovery.WorksiteOperation.Gate;
+
+namespace ForestRecovery.Editor
+{
+    // Builds the linear Mission 1 greybox: one valley route carved into noise-shaped hills,
+    // running through the cutline, the loading yard and campsite, and the leaders' camp,
+    // with a separate escape valley that opens after the recording.
+    internal sealed class LoggingSiteBuilder
+    {
+        internal const string ScenePath = "Assets/ForestRecovery/Scenes/Mission01_LoggingSite.unity";
+        private const string NavMeshPath = "Assets/ForestRecovery/Scenes/Mission01_LoggingSiteNavMesh.asset";
+        private const string Generated = "Assets/ForestRecovery/Generated/LoggingSite/";
+        private const string Nature = "Assets/InnerverseInteractive/Ultimate Nature – Starter/Environment/";
+
+        // Walkable ground is world y = 0. The terrain sits below it so hills rise and the gorge drops.
+        private static readonly Vector3 TerrainOrigin = new(-95f, -12f, -135f);
+        private static readonly Vector3 TerrainSize = new(190f, 40f, 270f);
+        private const int HeightResolution = 513;
+        private const int SplatResolution = 512;
+        internal const float RavineX = 40f;
+        private const float RavineHalfWidth = 6f;
+        internal const float FallLimit = -3f;
+
+        // Route nodes: x, z, half width of the walkable valley.
+        private static readonly Vector3[] MainRoute =
+        {
+            new(-46f, -106f, 4f), new(-34f, -90f, 3.2f), new(-19f, -72f, 3f), new(2f, -52f, 3f),
+            new(8f, -31f, 3f), new(10f, -12f, 3.4f), new(11f, 3f, 3.4f), new(19f, 10f, 3.4f),
+            new(31f, 3f, 3.2f), new(49f, 3f, 3.2f), new(64f, -6f, 4f), new(73f, 22f, 4f),
+            new(75f, 60f, 4f), new(66f, 96f, 4f), new(40f, 108f, 3.5f), new(15f, 92f, 3f),
+            new(5f, 82f, 3f), new(-6f, 72f, 3f), new(-19f, 65f, 3.4f), new(-36f, 62f, 3.4f),
+        };
+        private static readonly Vector3[] EscapeRoute =
+        {
+            new(-50f, 50f, 3.6f), new(-55f, 24f, 3.6f), new(-65f, -10f, 3.6f), new(-71f, -35f, 3.6f),
+        };
+        // Clearings: x, z, radius.
+        private static readonly Vector3[] Clearings =
+        {
+            new(-46f, -106f, 13f), new(2f, -52f, 12f), new(19f, 10f, 13f), new(64f, -6f, 15f),
+            new(40f, 108f, 15f), new(-71f, -35f, 10f),
+        };
+        private static readonly Rect Compound = Rect.MinMaxRect(-53f, 49f, -19f, 75f);
+
+        private readonly List<LoggingWorker> personnel = new();
+        private readonly List<Gate> gates = new();
+        private readonly List<Transform> rollers = new();
+        private readonly List<BoxCollider> bushes = new();
+        private Material gravel, iron, canvas, shade, timber, marker, amber, paper, foliage, stone, fire;
+
+        [MenuItem("Forest Recovery/Open Mission 1 (Logging Site)", priority = 0)]
+        public static void Open()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (File.Exists(ScenePath)) EditorSceneManager.OpenScene(ScenePath);
+            else Build();
+        }
+
+        [MenuItem("Forest Recovery/Rebuild Mission 1 Logging Site (greybox)", priority = 1)]
+        public static void Rebuild()
+        {
+            if (File.Exists(ScenePath) && !EditorUtility.DisplayDialog("Rebuild the logging site?",
+                    "This regenerates Mission01_LoggingSite from code and discards manual edits to that scene.",
+                    "Rebuild", "Cancel"))
+                return;
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            Build();
+        }
+
+        // Batch entry point: -executeMethod ForestRecovery.Editor.LoggingSiteBuilder.Build
+        public static void Build()
+        {
+            Directory.CreateDirectory(Generated);
+            AssetDatabase.Refresh();
+            CreateStructure(out Camera camera);
+            var builder = new LoggingSiteBuilder();
+            var mission = builder.Assemble(camera);
+            var environment = GameObject.Find("Logging site").transform;
+            WorksiteMissionBuilder.BakeNavigation(environment, NavMeshPath);
+            var scene = SceneManager.GetActiveScene();
+            if (!EditorSceneManager.SaveScene(scene, ScenePath)) throw new IOException("Could not save the logging site.");
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) }
+                .Concat(EditorBuildSettings.scenes.Where(item => item.path != ScenePath)).ToArray();
+            AssetDatabase.SaveAssets();
+            Debug.Log($"Logging site saved with {mission.workers.Length} NPCs and {mission.operation.tasks.Length} steps.");
+        }
+
+        private WorksiteMission Assemble(Camera camera)
+        {
+            gravel = Material("Logging site trail", new Color(.36f, .30f, .22f));
+            iron = Material("Fortress dark steel", new Color(.115f, .155f, .175f));
+            canvas = Material("Fortress khaki canvas", new Color(.399f, .377f, .227f));
+            shade = Material("Fortress dark canvas", new Color(.279f, .271f, .155f));
+            timber = Material("Fortress weathered wood", new Color(.294f, .204f, .123f));
+            marker = Material("Fortress route teal", new Color(.22f, .70f, .63f));
+            amber = Material("Fortress warning amber", new Color(.81f, .483f, .152f));
+            paper = Material("Fortress chart paper", new Color(.81f, .734f, .521f));
+            foliage = Material("Rainy bush cover", new Color(.095f, .27f, .17f));
+            stone = Material("Logging site boulder", new Color(.42f, .43f, .40f));
+            fire = Material("Campfire embers", new Color(1f, .45f, .12f));
+
+            var mission = new GameObject("Mission 1 / logging site + HUD").AddComponent<WorksiteMission>();
+            mission.missionCamera = camera;
+            mission.fallLimit = FallLimit;
+            mission.ranger = AddRanger(camera);
+            mission.ranger.allowCrouch = true;
+            mission.ranger.allowJump = true;
+            AddCameraFollow(camera, mission.ranger);
+            mission.followCamera = camera.GetComponent<RangerCamera>();
+            mission.followCamera.ranger = mission.ranger;
+            mission.followCamera.distance = 6.2f;
+            var operation = mission.gameObject.AddComponent<WorksiteOperation>();
+            mission.operation = operation;
+            operation.mission = mission;
+            operation.startConcealed = true;
+            operation.title = "THE LOGGING SITE";
+
+            var root = new GameObject("Logging site").transform;
+            var cutline = Node("Section 1 - Cutline", root, Vector3.zero);
+            var canopy = Node("Transition 1 - Canopy crossing", root, Vector3.zero);
+            var yard = Node("Section 2 - Loading yard and campsite", root, Vector3.zero);
+            var squeeze = Node("Transition 2 - Rock squeeze", root, Vector3.zero);
+            var camp = Node("Section 3 - Leaders' camp", root, Vector3.zero);
+            var escape = Node("Section 4 - Escape valley", root, Vector3.zero);
+
+            BuildTerrain(root);
+            Trails(root);
+
+            // Section 1: start hidden at the south clearing, then the felling sites at the pool and the ridge clearing.
+            mission.startPoint = Node("Mission start (hidden in brush)", cutline, P(-46f, .08f, -103f));
+            mission.startPoint.rotation = Quaternion.Euler(0, 35, 0);
+            mission.ranger.transform.SetPositionAndRotation(mission.startPoint.position, mission.startPoint.rotation);
+            var cutlineTasks = BuildCutline(cutline, mission);
+
+            // Transition 1: the gorge can only be crossed through the treetops, in either direction.
+            var trees = BuildCanopy(canopy, out var eastRim);
+            mission.climber = mission.ranger.gameObject.AddComponent<RangerTreeClimber>();
+            mission.climber.ranger = mission.ranger;
+            mission.climber.trees = trees.Prepend(cutlineTasks.lookout).ToArray();
+
+            var yardTasks = BuildYard(yard, operation);
+            var squeezeExit = BuildSqueeze(squeeze, operation);
+            var campTasks = BuildCamp(camp, operation);
+            var horse = BuildEscape(escape, operation, campTasks.recordIndex);
+
+            mission.animal = AddBird(cutline, new[]
+            {
+                P(-4f, 1.8f, -60f), P(26f, 1.8f, 18f), P(70f, 1.8f, -16f), P(28f, 1.8f, 116f), P(-25f, 1.8f, 72f),
+            });
+            mission.workers = personnel.ToArray();
+            operation.bushes = bushes.ToArray();
+            operation.gates = gates.ToArray();
+            operation.conveyorRollers = rollers.ToArray();
+
+            operation.tasks = new[]
+            {
+                Step(1, Action.Photo, "Photo the tagged timber [F]", cutlineTasks.timber),
+                Step(1, Action.Photo, "Photo the protected-forest boundary [F]", cutlineTasks.boundary),
+                new Task { phase = 1, action = Action.Photo, label = "Photo the felled cutline [F]",
+                    target = cutlineTasks.cutline, checkpoint = cutlineTasks.lookoutCheckpoint },
+                new Task { phase = 1, action = Action.Reach, label = "Cross the gorge through the treetops",
+                    target = eastRim, checkpoint = eastRim },
+                Step(2, Action.Carry, "Lift the heavy stone [E]", yardTasks.stone),
+                new Task { phase = 2, action = Action.ShutDown, label = "Jam the conveyor with the stone [E]",
+                    target = yardTasks.jam, responder = yardTasks.operatorWorker, checkpoint = yardTasks.jamCheckpoint },
+                new Task { phase = 2, action = Action.Take, label = "Take the transport keys [E]",
+                    target = yardTasks.keys, checkpoint = yardTasks.keysCheckpoint },
+                new Task { phase = 2, action = Action.Reach, label = "Slip through the rock squeeze",
+                    target = squeezeExit, checkpoint = squeezeExit },
+                Step(3, Action.Photo, "Photo the illegal permits [F]", campTasks.permits),
+                Step(3, Action.Photo, "Photo the ledger and plan map [F]", campTasks.ledger),
+                new Task { phase = 3, action = Action.Record, label = "Record the leaders' meeting [hold E]",
+                    target = campTasks.meeting, checkpoint = campTasks.retry },
+                Step(4, Action.Escape, "Escape to the forest", horse.clearing),
+                Step(4, Action.Extract, "Mount the horse [E]", horse.saddle),
+            };
+
+            MissionOneBuilder.AddRain(operation, mission, root);
+            MissionOneModels.ApplyActors(mission);
+            return mission;
+        }
+
+        // ---------------------------------------------------------------- terrain
+
+        private static float Smooth01(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
+        // Fractal Brownian motion: several octaves of Perlin noise give natural hill variation.
+        private static float Fbm(float x, float z)
+        {
+            float sum = 0f, amplitude = .5f, frequency = 1f;
+            for (int octave = 0; octave < 4; octave++)
+            {
+                sum += amplitude * Mathf.PerlinNoise(x * frequency + 31.7f, z * frequency + 12.3f);
+                amplitude *= .5f;
+                frequency *= 2.03f;
+            }
+            return sum;
+        }
+
+        // Route vectors store world x, world z and half width in x, y and z.
+        private static float SegmentDistance(Vector2 p, Vector3 a, Vector3 b)
+        {
+            Vector2 start = new(a.x, a.y), end = new(b.x, b.y);
+            Vector2 line = end - start;
+            float t = Mathf.Clamp01(Vector2.Dot(p - start, line) / line.sqrMagnitude);
+            return Vector2.Distance(p, start + line * t) - Mathf.Lerp(a.z, b.z, t);
+        }
+
+        // Signed distance to the walkable valley. Zero or less is flat, playable ground.
+        internal static float RouteDistance(float x, float z)
+        {
+            var p = new Vector2(x, z);
+            float best = float.MaxValue;
+            foreach (var route in new[] { MainRoute, EscapeRoute })
+                for (int i = 0; i < route.Length - 1; i++)
+                    best = Mathf.Min(best, SegmentDistance(p, route[i], route[i + 1]));
+            best = Mathf.Min(best, SegmentDistance(p, MainRoute[^1], EscapeRoute[0]));
+            foreach (var c in Clearings) best = Mathf.Min(best, Vector2.Distance(p, new Vector2(c.x, c.y)) - c.z);
+            Vector2 half = Compound.size * .5f;
+            Vector2 offset = new(Mathf.Abs(x - Compound.center.x) - half.x, Mathf.Abs(z - Compound.center.y) - half.y);
+            float box = Vector2.Max(offset, Vector2.zero).magnitude + Mathf.Min(Mathf.Max(offset.x, offset.y), 0f);
+            return Mathf.Min(best, box);
+        }
+
+        internal static float GroundHeight(float x, float z)
+        {
+            float d = RouteDistance(x, z) + (Mathf.PerlinNoise(x * .09f, z * .09f) - .5f) * 1.4f;
+            float h = 0f;
+            if (d > 0f)
+                h = Smooth01(d / 7f) * 10f + Fbm(x * .028f, z * .028f) * 7f * Smooth01(d / 12f) + Mathf.Min(d, 70f) * .07f;
+            float band = Mathf.Abs(x - RavineX);
+            if (band < RavineHalfWidth && z > -26f && z < 32f)
+            {
+                float edge = Smooth01(RavineHalfWidth - band);
+                float taper = Smooth01((z + 26f) / 5f) * Smooth01((32f - z) / 5f);
+                h = Mathf.Lerp(h, -7f, edge * taper);
+            }
+            return h;
+        }
+
+        private void BuildTerrain(Transform root)
+        {
+            string dataPath = Generated + "LoggingSiteTerrain.asset";
+            AssetDatabase.DeleteAsset(dataPath);
+            var data = new TerrainData { heightmapResolution = HeightResolution, alphamapResolution = SplatResolution };
+            data.size = TerrainSize;
+            var heights = new float[HeightResolution, HeightResolution];
+            for (int zi = 0; zi < HeightResolution; zi++)
+            for (int xi = 0; xi < HeightResolution; xi++)
+            {
+                float x = TerrainOrigin.x + TerrainSize.x * xi / (HeightResolution - 1f);
+                float z = TerrainOrigin.z + TerrainSize.z * zi / (HeightResolution - 1f);
+                heights[zi, xi] = Mathf.Clamp01((GroundHeight(x, z) - TerrainOrigin.y) / TerrainSize.y);
+            }
+            data.SetHeights(0, 0, heights);
+
+            data.terrainLayers = new[]
+            {
+                Layer("Moss", new Color(.20f, .33f, .17f), new Color(.29f, .42f, .21f), 6f),
+                Layer("Trail", new Color(.36f, .29f, .20f), new Color(.45f, .37f, .26f), 3f),
+                Layer("Rock", new Color(.33f, .34f, .32f), new Color(.46f, .46f, .43f), 5f),
+                Layer("Mud", new Color(.24f, .18f, .12f), new Color(.31f, .24f, .16f), 4f),
+            };
+            var splat = new float[SplatResolution, SplatResolution, 4];
+            for (int zi = 0; zi < SplatResolution; zi++)
+            for (int xi = 0; xi < SplatResolution; xi++)
+            {
+                float x = TerrainOrigin.x + TerrainSize.x * (xi + .5f) / SplatResolution;
+                float z = TerrainOrigin.z + TerrainSize.z * (zi + .5f) / SplatResolution;
+                float d = RouteDistance(x, z);
+                float steep = Mathf.Abs(GroundHeight(x + .6f, z) - GroundHeight(x - .6f, z))
+                    + Mathf.Abs(GroundHeight(x, z + .6f) - GroundHeight(x, z - .6f));
+                float rock = Smooth01((steep - 1.1f) / 1.2f);
+                float trail = d < .5f ? 1f - Smooth01((d + 1.5f) / 2f) * .4f : 0f;
+                float mud = d < 0f && IsWorkedGround(x, z) ? .8f : 0f;
+                float moss = Mathf.Max(0f, 1f - rock - trail - mud);
+                float total = moss + trail + rock + mud;
+                splat[zi, xi, 0] = moss / total;
+                splat[zi, xi, 1] = trail / total;
+                splat[zi, xi, 2] = rock / total;
+                splat[zi, xi, 3] = mud / total;
+            }
+            data.SetAlphamaps(0, 0, splat);
+            AddTerrainTrees(data);
+            AssetDatabase.CreateAsset(data, dataPath);
+
+            var terrainObject = Terrain.CreateTerrainGameObject(data);
+            terrainObject.name = "Valley terrain (noise generated)";
+            terrainObject.transform.SetParent(root, false);
+            terrainObject.transform.position = TerrainOrigin;
+            var terrain = terrainObject.GetComponent<Terrain>();
+            terrain.materialTemplate = TerrainMaterial();
+            terrain.treeDistance = 140f;
+            terrain.treeBillboardDistance = 90f;
+            terrain.heightmapPixelError = 4f;
+            terrain.drawInstanced = true;
+
+            // The gorge holds a creek. Falling in returns the ranger to the last checkpoint.
+            var creek = Material("Logging site creek water", new Color(.16f, .30f, .33f));
+            Shape("Gorge creek", PrimitiveType.Cube, P(RavineX, -6.2f, 3f), P(11f, .1f, 58f), creek, root, false);
+        }
+
+        private static bool IsWorkedGround(float x, float z) =>
+            (x > 14f && x < 32f && z > 0f && z < 20f) || (x > 50f && x < 80f && z > -20f && z < 60f)
+            || (x > 25f && x < 55f && z > 95f && z < 122f) || Compound.Contains(new Vector2(x, z));
+
+        private static Material TerrainMaterial()
+        {
+            string path = Generated + "LoggingSiteTerrain.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material != null) return material;
+            material = new Material(Shader.Find("Universal Render Pipeline/Terrain/Lit"));
+            AssetDatabase.CreateAsset(material, path);
+            return material;
+        }
+
+        private static TerrainLayer Layer(string name, Color dark, Color light, float tile)
+        {
+            string texturePath = Generated + name + "Albedo.png";
+            if (!File.Exists(texturePath))
+            {
+                var texture = new Texture2D(128, 128, TextureFormat.RGB24, false);
+                for (int y = 0; y < 128; y++)
+                for (int x = 0; x < 128; x++)
+                {
+                    // Tileable noise: sample a torus so the texture repeats without seams.
+                    float u = x / 128f * Mathf.PI * 2f, v = y / 128f * Mathf.PI * 2f;
+                    float n = Mathf.PerlinNoise(Mathf.Cos(u) * 2f + 5f, Mathf.Sin(u) * 2f + Mathf.Cos(v) * 2f + 9f) * .6f
+                        + Mathf.PerlinNoise(Mathf.Sin(v) * 5f + 3f, Mathf.Cos(u) * 5f + 1f) * .4f;
+                    texture.SetPixel(x, y, Color.Lerp(dark, light, n));
+                }
+                File.WriteAllBytes(texturePath, texture.EncodeToPNG());
+                Object.DestroyImmediate(texture);
+                AssetDatabase.ImportAsset(texturePath);
+            }
+            string layerPath = Generated + name + ".terrainlayer";
+            var layer = AssetDatabase.LoadAssetAtPath<TerrainLayer>(layerPath);
+            if (layer != null) return layer;
+            layer = new TerrainLayer
+            {
+                diffuseTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath),
+                tileSize = new Vector2(tile, tile),
+                smoothness = .05f,
+            };
+            AssetDatabase.CreateAsset(layer, layerPath);
+            return layer;
+        }
+
+        private static void AddTerrainTrees(TerrainData data)
+        {
+            var prefabs = new[]
+            {
+                Nature + "Trees/Fir/Prefabs/UNS_Spruce_01.prefab", Nature + "Trees/Fir/Prefabs/UNS_Spruce_02.prefab",
+            }.Select(AssetDatabase.LoadAssetAtPath<GameObject>).Where(prefab => prefab != null).ToArray();
+            if (prefabs.Length == 0) return;
+            data.treePrototypes = prefabs.Select(prefab => new TreePrototype { prefab = prefab }).ToArray();
+            var random = new System.Random(1107);
+            var instances = new List<TreeInstance>();
+            for (float z = TerrainOrigin.z + 2f; z < TerrainOrigin.z + TerrainSize.z - 2f; z += 4.6f)
+            for (float x = TerrainOrigin.x + 2f; x < TerrainOrigin.x + TerrainSize.x - 2f; x += 4.6f)
+            {
+                float px = x + (float)(random.NextDouble() - .5) * 3.6f;
+                float pz = z + (float)(random.NextDouble() - .5) * 3.6f;
+                float d = RouteDistance(px, pz);
+                if (d < 2.5f || d > 42f) continue;
+                if (Mathf.Abs(px - RavineX) < RavineHalfWidth + 1.5f && pz > -28f && pz < 34f) continue;
+                if (d > 14f && random.NextDouble() < .35) continue;
+                float scale = .85f + (float)random.NextDouble() * .6f;
+                instances.Add(new TreeInstance
+                {
+                    position = new Vector3((px - TerrainOrigin.x) / TerrainSize.x, 0f, (pz - TerrainOrigin.z) / TerrainSize.z),
+                    prototypeIndex = random.Next(prefabs.Length),
+                    widthScale = scale,
+                    heightScale = scale * (.9f + (float)random.NextDouble() * .25f),
+                    rotation = (float)random.NextDouble() * Mathf.PI * 2f,
+                    color = Color.Lerp(new Color(.78f, .82f, .76f), Color.white, (float)random.NextDouble()),
+                    lightmapColor = Color.white,
+                });
+            }
+            data.SetTreeInstances(instances.ToArray(), true);
+        }
+
+        private void Trails(Transform root)
+        {
+            foreach (var route in new[] { MainRoute, EscapeRoute })
+                for (int i = 0; i < route.Length - 1; i++)
+                    Road(root, P(route[i].x, 0, route[i].y), P(route[i + 1].x, 0, route[i + 1].y), 1.5f, gravel);
+        }
+
+        // ---------------------------------------------------------------- section 1
+
+        private (Transform timber, Transform boundary, Transform cutline, Transform lookoutCheckpoint, ClimbableTree lookout)
+            BuildCutline(Transform root, WorksiteMission mission)
+        {
+            foreach (var p in new[] { P(-46f, 0, -103f), P(-41f, 0, -96f), P(-35f, 0, -88f), P(-24f, 0, -76f),
+                         P(-8f, 0, -60f), P(-6f, 0, -47f), P(9f, 0, -44f), P(7f, 0, -28f), P(12.5f, 0, -4f),
+                         P(14f, 0, 4f), P(13f, 0, 16f) })
+                bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
+
+            // Pool clearing: a felling crew is bucking logs. The tagged timber sits on their stack.
+            var pool = Material("Logging site creek water", new Color(.16f, .30f, .33f));
+            Shape("Clearing pool", PrimitiveType.Cylinder, P(-3f, .02f, -55f), P(6f, .02f, 4.5f), pool, root, false);
+            MissionOneBuilder.LogStack(P(4f, 0, -55f), timber, root);
+            MissionOneBuilder.LogStack(P(7f, 0, -50f), timber, root);
+            var timberTag = Pin("Tagged timber photo", root, P(4f, 1.35f, -55.4f), amber);
+            Sign("LOT 14 - TAGGED", root, P(4f, 1.75f, -54.2f), amber, 1.9f);
+            Stumps(root, P(2f, 0, -52f), 9, 8f);
+            var lookout = Lookout(root, P(-7f, 0f, -48f), 0f);
+
+            // The boundary marker beside the trail into the ridge clearing.
+            Box("Boundary post", root, P(12.8f, 1f, -11f), P(.22f, 2f, .22f), marker);
+            Sign("PROTECTED FOREST - NO FELLING", root, P(12.8f, 1.75f, -11.12f), marker, 3.1f);
+            var boundary = Pin("Protected boundary photo", root, P(12.8f, 1.3f, -11.2f), marker);
+
+            // Ridge clearing: most of the felling happens here, beside the gorge.
+            Stumps(root, P(23f, 0, 10f), 16, 7f);
+            var cutline = Pin("Felled cutline photo", root, P(25f, 1.0f, 9f), amber);
+            var felled = Shape("Freshly felled trunk", PrimitiveType.Cylinder, P(22f, .45f, 14f), P(.9f, 4f, .9f), timber, root);
+            felled.transform.rotation = Quaternion.Euler(0, 70, 90);
+            MissionOneBuilder.LogStack(P(15f, 0, 15f), timber, root);
+            Lamp("Felling crew lantern", root, P(18f, 2.6f, 8f));
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 p = P(-2f + i * 3.4f, 0, -55f + (i % 2) * 5f);
+                Person("Felling worker " + (i + 1), root, p, false, 40f + i * 80f, i % 2 == 0);
+            }
+            Person("Trail worker", root, P(11f, 0, -18f), false, 10f, true, 6f);
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 p = P(16f + (i % 3) * 4f, 0, 5f + (i / 3) * 7f);
+                Person("Cutline worker " + (i + 1), root, p, false, 200f + i * 50f, i != 2);
+            }
+
+            var checkpoint = Node("Checkpoint at the gorge lookout", root, P(29f, .09f, 3f));
+            checkpoint.rotation = Quaternion.Euler(0, 90, 0);
+            return (timberTag, boundary, cutline, checkpoint, lookout);
+        }
+
+        private void Stumps(Transform root, Vector3 center, int count, float spread)
+        {
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/ForestRecovery/Art/CutTimber/Stump.asset");
+            var bark = AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestRecovery/Art/CutTimber/LogBark.mat");
+            var grain = AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestRecovery/Art/CutTimber/CutGrain.mat");
+            var random = new System.Random(count * 31 + (int)center.x);
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = center + new Vector3((float)(random.NextDouble() - .5) * spread * 2f, .17f,
+                    (float)(random.NextDouble() - .5) * spread * 2f);
+                var stump = Shape("Felled tree stump", PrimitiveType.Cylinder, p, P(.85f, .17f, .85f), timber, root);
+                if (mesh == null || bark == null || grain == null) continue;
+                stump.GetComponent<MeshFilter>().sharedMesh = mesh;
+                stump.GetComponent<Renderer>().sharedMaterials = new[] { bark, grain };
+            }
+        }
+
+        private static ClimbableTree Lookout(Transform root, Vector3 position, float yaw)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ForestRecovery/Art/LookoutTree/ClimbableSpruceLookout.prefab");
+            if (prefab == null) throw new InvalidOperationException("Missing the climbable lookout prefab.");
+            var tree = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root);
+            tree.transform.SetPositionAndRotation(position, Quaternion.Euler(0, yaw, 0));
+            return tree.GetComponent<ClimbableTree>();
+        }
+
+        // ---------------------------------------------------------------- transition 1
+
+        private ClimbableTree[] BuildCanopy(Transform root, out Transform eastRim)
+        {
+            // The prefab's perch platform sits 0.7 m to the side and 0.86 m in front of its origin.
+            var west = Lookout(root, P(32f, 0f, 3.86f), 0f);
+            var east = Lookout(root, P(48.425f, 0f, 2.14f), 180f);
+            var plank = Material("Canopy plank", new Color(.42f, .30f, .17f));
+            var leaves = Material("Canopy leaves", new Color(.13f, .31f, .17f));
+            foreach (float x in new[] { 36.325f, 40.225f, 44.125f })
+            {
+                Box("Treetop platform", root, P(x, 3.02f, 3f), P(2.2f, .22f, 2.2f), plank);
+                Shape("Gorge tree trunk", PrimitiveType.Cylinder, P(x, -1.5f, 4.6f), P(.75f, 7.6f, .75f), timber, root);
+                Shape("Gorge tree crown", PrimitiveType.Sphere, P(x, 7.2f, 4.4f), P(5f, 4f, 5f), leaves, root, false);
+                Box("Platform brace", root, P(x, 2.6f, 3.9f), P(.16f, .8f, 1.6f), timber, false);
+            }
+            Sign("TREETOP ROUTE", root, P(30f, 2.2f, 1.2f), marker, 1.9f, 90f);
+            eastRim = Node("Gorge crossed (checkpoint)", root, P(51.5f, .09f, 3f));
+            eastRim.rotation = Quaternion.Euler(0, 110, 0);
+            return new[] { west, east };
+        }
+
+        // ---------------------------------------------------------------- section 2
+
+        private (Transform stone, Transform jam, Transform jamCheckpoint, Transform keys, Transform keysCheckpoint,
+            LoggingWorker operatorWorker) BuildYard(Transform root, WorksiteOperation operation)
+        {
+            // Conveyor and truck loading.
+            var paint = Material("Loader and vehicle paint", new Color(.78f, .45f, .09f));
+            Box("Conveyor frame", root, P(64f, .73f, -2f), P(10.8f, 1.18f, 1.4f), iron);
+            MissionOneModels.Equipment(root, "Conveyor frame", "Conveyor", 180f);
+            for (int i = 0; i < 16; i++)
+            {
+                var roller = Shape("Working roller", PrimitiveType.Cylinder, P(59.1f + .65f * i, 1.37f, -2f),
+                    P(.29f, .76f, .29f), iron, root, false);
+                roller.transform.rotation = Quaternion.Euler(90, 0, 0);
+                Box("Roller marking", roller.transform, roller.transform.position + Vector3.up * .15f, P(.12f, .04f, 1.31f), amber, false);
+                rollers.Add(roller.transform);
+            }
+            var jam = Node("Conveyor intake (jam point)", root, P(60.2f, 1.62f, -2f));
+            operation.statusLights = new[] { Box("Conveyor running lamp", root, P(59f, 1.75f, -1.2f), P(.17f, .18f, .14f), amber, false) };
+            Sign("LOG CONVEYOR", root, P(64f, 2.3f, -2.8f), amber, 2.4f);
+
+            foreach (var (name, p) in new[] { ("Loading truck A", P(70.5f, 0, 3f)), ("Loading truck B", P(75f, 0, -9f)),
+                         ("Parked truck C", P(75.5f, 0, 35f)), ("Parked truck D", P(72.5f, 0, 48f)) })
+            {
+                MissionOneBuilder.Vehicle(name, p, paint, iron, root);
+                MissionOneModels.Vehicle(root, name, "Hauler", 180f);
+            }
+            foreach (var p in new[] { P(56f, 0, -15f), P(69f, 0, -16f), P(57f, 0, 6f), P(76f, 0, 0f), P(70f, 0, 24f),
+                         P(78f, 0, 54f), P(70f, 0, 80f) })
+                MissionOneBuilder.LogStack(p, timber, root);
+
+            // The heavy stone sits in a rock pile at the yard edge.
+            foreach (var p in new[] { P(53.5f, .5f, -13f), P(52.4f, .4f, -11f), P(55.2f, .35f, -14f) })
+                Shape("Rock pile boulder", PrimitiveType.Sphere, p, P(1.4f, 1f, 1.3f), stone, root);
+            var heavy = Shape("Heavy stone", PrimitiveType.Sphere, P(54.6f, .45f, -10.6f), P(.85f, .75f, .8f), stone, root, false).transform;
+
+            foreach (var p in new[] { P(52f, 0, -4f), P(55f, 0, -16f), P(72f, 0, -17f), P(72.5f, 0, 10f), P(71f, 0, 40f),
+                         P(74.5f, 0, 70f), P(68f, 0, 90f) })
+                bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
+
+            var belt = Person("Conveyor operator", root, P(62f, 0, -.4f), false, 180f, false, 5f);
+            Person("Conveyor loader A", root, P(66.5f, 0, -.4f), false, 160f, true, 5f);
+            Person("Conveyor loader B", root, P(69.5f, 0, -3.6f), false, 270f, true, 5f);
+            Person("Truck driver A", root, P(72.8f, 0, 1.5f), false, 250f, true);
+            Person("Truck driver B", root, P(73f, 0, -11f), false, 300f, false);
+            Person("Yard guard 1", root, P(58f, 0, -10f), true, 90f, true, 0f, P(70f, 0, -14f));
+            Person("Yard guard 2", root, P(66f, 0, 6f), true, 300f, true, 0f, P(56f, 0, 4f));
+            Person("Yard guard 3", root, P(74f, 0, 16f), true, 0f, true, 0f, P(74f, 0, 42f));
+            Person("Road guard 1", root, P(73.5f, 0, 64f), true, 200f, true, 0f, P(70f, 0, 88f));
+            Person("Truck driver C", root, P(74f, 0, 36.5f), false, 90f, false);
+
+            // Workers' campsite: two campfires with resting crews, a crew shelter and the dispatch hut.
+            foreach (var (center, count) in new[] { (P(39f, 0, 104f), 7), (P(33f, 0, 113f), 8) })
+            {
+                Shape("Campfire", PrimitiveType.Cylinder, center + Vector3.up * .12f, P(1f, .12f, 1f), fire, root, false);
+                Lamp("Campfire glow", root, center + Vector3.up * .9f);
+                for (int i = 0; i < count; i++)
+                {
+                    float angle = i * 360f / count;
+                    Vector3 seat = center + Quaternion.Euler(0, angle, 0) * Vector3.forward * 2.3f;
+                    Box("Log seat", root, seat + Vector3.down * .05f, P(.7f, .4f, .5f), timber, false);
+                    Person("Resting worker " + (personnel.Count + 1), root, seat, false, angle + 180f, false, 4.4f);
+                }
+            }
+            Shelter("Crew shelter", "CREW REST", root, P(47f, 0, 116f));
+            Shelter("Dispatch hut", "DISPATCH", root, P(47f, 0, 100f));
+            Box("Key desk", root, P(47f, .44f, 100.6f), P(1.6f, .88f, .83f), timber);
+            var keys = Pin("Ring of transport keys", root, P(47f, 1.02f, 100.3f), amber);
+            foreach (var p in new[] { P(29f, 0, 102f), P(34f, 0, 119f), P(44f, 0, 120f) })
+                Box("Crew dome tent", root, p + Vector3.up * .9f, P(3f, 1.8f, 3f), canvas);
+            foreach (var p in new[] { P(36f, 0, 96f), P(52f, 0, 108f), P(27f, 0, 109f), P(21f, 0, 96f) })
+                bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
+            Person("Camp guard 1", root, P(44f, 0, 95f), true, 270f, true, 0f, P(30f, 0, 98f));
+            Person("Camp guard 2", root, P(52f, 0, 112f), true, 180f, true, 0f, P(46f, 0, 120f));
+
+            var jamCheckpoint = Node("Checkpoint on the log road", root, P(73.5f, .09f, 22f));
+            var keysCheckpoint = Node("Checkpoint past the campsite", root, P(18f, .09f, 94f));
+            keysCheckpoint.rotation = Quaternion.Euler(0, 230, 0);
+            return (heavy, jam, jamCheckpoint, keys, keysCheckpoint, belt);
+        }
+
+        private void Shelter(string name, string title, Transform parent, Vector3 p)
+        {
+            var root = Node(name, parent, Vector3.zero);
+            Box("Shelter roof", root, p + P(0, 2.52f, 0), P(4.7f, .18f, 3.64f), iron);
+            Box("Shelter back wall", root, p + P(0, 1.15f, 1.61f), P(4.36f, 2.3f, .18f), timber);
+            foreach (float side in new[] { -2f, 2f })
+                Box("Shelter post", root, p + P(side, 1.24f, -1.6f), P(.14f, 2.48f, .14f), iron, false);
+            Sign(title, root, p + P(0, 2.45f, -1.86f), amber, 2.6f);
+        }
+
+        // ---------------------------------------------------------------- transition 2
+
+        private Transform BuildSqueeze(Transform root, WorksiteOperation operation)
+        {
+            Vector3 a = P(5f, 0, 82f), b = P(-6f, 0, 72f);
+            Vector3 along = (b - a).normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, along);
+            float length = Vector3.Distance(a, b) + 1f;
+            Vector3 middle = (a + b) * .5f;
+            foreach (int s in new[] { -1, 1 })
+            {
+                var wall = Box("Squeeze rock wall", root, middle + side * (s * 2f) + Vector3.up * 3f, P(3f, 6f, length), stone);
+                wall.transform.rotation = Quaternion.LookRotation(along);
+            }
+            var squeezes = new List<BoxCollider>();
+            for (int i = 0; i < 5; i++)
+            {
+                var zone = Node("Squeeze zone " + (i + 1), root, Vector3.Lerp(a, b, (i + .5f) / 5f) + Vector3.up);
+                var box = zone.gameObject.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.size = P(1.6f, 2.4f, 1.6f);
+                squeezes.Add(box);
+            }
+            operation.squeezes = squeezes.ToArray();
+            Sign("NARROW GAP", root, a + P(0, 2.4f, 0) - along * .6f, marker, 1.6f,
+                Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg);
+            var exit = Node("Squeeze exit (checkpoint)", root, P(-10f, .09f, 70f));
+            exit.rotation = Quaternion.Euler(0, 255, 0);
+            return exit;
+        }
+
+        // ---------------------------------------------------------------- section 3
+
+        private (Transform permits, Transform ledger, Transform meeting, Transform retry, int recordIndex)
+            BuildCamp(Transform root, WorksiteOperation operation)
+        {
+            var permitTent = Tent(root, "A. Permits office", "PERMITS OFFICE", -44f, 69f);
+            var ledgerTent = Tent(root, "B. Transport records", "TRANSPORT RECORDS", -29f, 69f);
+            var meetingTent = Tent(root, "C. Leaders' meeting", "SITE LEADERS", -44f, 56f);
+            Tent(root, "D. Supply store", "SUPPLY STORE", -29f, 56f);
+            var permits = Document("Illegal felling permits", permitTent, -44f, 69f);
+            var ledger = Document("Transport ledger and plan map", ledgerTent, -29f, 69f);
+            FortifiedWorksiteBuilder.ApplyPlanArtwork(ledgerTent);
+            var plan = ledgerTent.Find("Survey plan sheet");
+            if (plan != null) plan.position = P(-29f, 1.6f, 72.3f);
+            Box("Plan board", ledgerTent, P(-29f, 1.6f, 72.45f), P(3.4f, 1.7f, .14f), timber);
+
+            var meeting = Pin("Record the conversation", meetingTent, P(-44f, 1.18f, 53f), marker);
+            Box("Meeting table", meetingTent, P(-44f, .48f, 57.6f), P(2.5f, .96f, 1.1f), timber);
+            operation.meetingAudio = Sound(meeting.gameObject, "DispatchMeeting", .78f, false);
+            var retry = Node("Escape checkpoint outside the meeting", root, P(-44f, .09f, 51f));
+            retry.rotation = Quaternion.Euler(0, 200, 0);
+
+            foreach (var p in new[] { P(-22f, 0, 72f), P(-36.5f, 0, 74f), P(-36.5f, 0, 50.5f), P(-51f, 0, 62f), P(-21f, 0, 52f) })
+                bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
+            Lamp("Camp floodlight", root, P(-36.5f, 3.5f, 62f));
+
+            Person("Site manager", root, P(-44.7f, 0, 58.6f), false, 5f, false, 3.7f);
+            Person("Dispatch lead", root, P(-43.3f, 0, 58.6f), false, 352f, false, 3.7f);
+            Person("Camp clerk", root, P(-29f, 0, 71f), false, 180f, false, 3.5f);
+            Person("Leaders' guard 1", root, P(-21f, 0, 60f), true, 270f, true, 0f, P(-21f, 0, 70f));
+            Person("Leaders' guard 2", root, P(-36.5f, 0, 66f), true, 0f, true, 0f, P(-36.5f, 0, 54f));
+            Person("Leaders' guard 3", root, P(-50f, 0, 72f), true, 90f, true, 0f, P(-50f, 0, 52f));
+            Person("Leaders' guard 4", root, P(-29f, 0, 63.5f), true, 180f, false);
+            Person("Leaders' guard 5", root, P(-44f, 0, 63f), true, 90f, true, 0f, P(-33f, 0, 63f));
+            Person("Leaders' guard 6", root, P(-32f, 0, 51f), true, 270f, true, 0f, P(-48f, 0, 49.5f));
+            return (permits, ledger, meeting, retry, 10);
+        }
+
+        private Transform Tent(Transform parent, string name, string sign, float x, float z)
+        {
+            Transform root = Node(name, parent, Vector3.zero);
+            const float wid = 6.8f, len = 7.35f, eave = 2.59f, rise = 1.19f;
+            float front = z - len / 2, back = z + len / 2;
+            Box("Tent floor", root, P(x, .006f, z), P(wid, .054f, len), shade, false);
+            Box("Rear canvas panel", root, P(x, eave / 2, back), P(wid, eave, .15f), shade);
+            foreach (int side in new[] { -1, 1 })
+            {
+                Box("Side canvas wall", root, P(x + side * wid / 2, eave / 2, z), P(.14f, eave, len), canvas);
+                Box("Rolled entrance flap", root, P(x + side * 2.2f, 1.25f, front), P(2.37f, 2.5f, .15f), canvas);
+                float slope = Mathf.Atan2(rise, wid / 2) * Mathf.Rad2Deg;
+                var roof = Box("Sloped canvas roof", root, P(x + side * wid / 4, eave + rise / 2, z),
+                    P(Mathf.Sqrt(wid * wid / 4 + rise * rise) + .13f, .095f, len + .2f), side == 1 ? shade : canvas);
+                roof.transform.rotation = Quaternion.Euler(0, 0, -side * slope);
+            }
+            Sign(sign, root, P(x, 2.53f, front - .14f), iron, 2.6f);
+            Lamp(name + " lamp", root, P(x, 2.46f, front + .62f));
+            return root;
+        }
+
+        private Transform Document(string name, Transform root, float x, float z)
+        {
+            Box("Evidence desk", root, P(x, .43f, z + .45f), P(2.03f, .86f, .94f), timber);
+            var file = Node(name, root, P(x, .97f, z + .115f));
+            Box("Document packet", file, file.position, P(.38f, .055f, .29f), paper, false);
+            Box("Evidence cord", file, P(x, 1.01f, z + .1f), P(.013f, .014f, .25f), amber, false);
+            return file;
+        }
+
+        // ---------------------------------------------------------------- section 4
+
+        private (Transform clearing, Transform saddle) BuildEscape(Transform root, WorksiteOperation operation, int recordIndex)
+        {
+            // Crates block the escape valley until the recording is done.
+            var barrier = Box("Crate barricade (opens on alarm)", root, P(-50.8f, 1.2f, 46f), P(11f, 2.4f, .9f), timber);
+            barrier.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+            gates.Add(new Gate { barrier = barrier, opensAfter = recordIndex + 1 });
+
+            foreach (var (p, yaw) in new[] { (P(-56.3f, .3f, 17f), 10f), (P(-62.1f, .3f, 0f), 5f) })
+            {
+                var log = Shape("Fallen log (jump)", PrimitiveType.Cylinder, p, P(.6f, 3.4f, .6f), timber, root);
+                log.transform.rotation = Quaternion.Euler(0, yaw, 90);
+            }
+            operation.escapeWaypoints = new[]
+            {
+                Pin("Escape marker 1", root, P(-48f, .83f, 49f), amber),
+                Pin("Escape marker 2", root, P(-55f, .83f, 24f), amber),
+                Pin("Escape marker 3", root, P(-65f, .83f, -10f), amber),
+            };
+            var siren = Node("Camp alarm", root, P(-36.5f, 3.6f, 62f));
+            operation.alarm = Sound(siren.gameObject, "FortressAlarm", .24f, true);
+            operation.alarmLights = new[]
+            {
+                AlarmLamp("Camp warning lamp", root, P(-36.5f, 4.2f, 62.2f)),
+                AlarmLamp("Valley exit beacon", root, P(-50f, 3f, 45f)),
+            };
+
+            // The companion waits in the clearing at the end of the valley.
+            var hide = Material("Horse coat", new Color(.36f, .22f, .12f));
+            var mane = Material("Horse mane", new Color(.12f, .08f, .05f));
+            var horse = Node("Horse companion", root, P(-72f, 0, -37f));
+            Shape("Horse body", PrimitiveType.Capsule, P(-72f, 1.45f, -37f), P(.9f, 1.15f, .9f), hide, horse, false)
+                .transform.rotation = Quaternion.Euler(90, 0, 0);
+            Shape("Horse neck", PrimitiveType.Capsule, P(-72f, 2.15f, -35.8f), P(.45f, .6f, .45f), hide, horse, false)
+                .transform.rotation = Quaternion.Euler(35, 0, 0);
+            Shape("Horse head", PrimitiveType.Cube, P(-72f, 2.55f, -35.3f), P(.35f, .4f, .8f), hide, horse, false);
+            Shape("Horse mane", PrimitiveType.Cube, P(-72f, 2.35f, -36.05f), P(.12f, .5f, .7f), mane, horse, false);
+            foreach (var leg in new[] { P(-72.3f, .55f, -36.3f), P(-71.7f, .55f, -36.3f), P(-72.3f, .55f, -37.8f), P(-71.7f, .55f, -37.8f) })
+                Shape("Horse leg", PrimitiveType.Cylinder, leg, P(.18f, .55f, .18f), hide, horse, false);
+            Box("Saddle", horse, P(-72f, 2.05f, -37f), P(.95f, .15f, .9f), mane, false);
+            var saddle = Pin("Mount the horse", horse, P(-71.1f, 1.3f, -37f), marker);
+            var clearing = Node("Forest clearing (companion)", root, P(-71f, .83f, -33f));
+            return (clearing, saddle);
+        }
+
+        private Light AlarmLamp(string name, Transform root, Vector3 point)
+        {
+            var lamp = Lamp(name, root, point, true);
+            lamp.enabled = false;
+            return lamp;
+        }
+
+        // ---------------------------------------------------------------- shared helpers
+
+        private LoggingWorker Person(string name, Transform root, Vector3 point, bool guard, float yaw, bool patrol,
+            float view = 0f, Vector3? patrolTo = null)
+        {
+            bool manager = name is "Site manager" or "Dispatch lead";
+            Vector3 advance = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+            Vector3[] route = !patrol ? Array.Empty<Vector3>()
+                : patrolTo.HasValue ? new[] { patrolTo.Value, point } : new[] { point + advance * 1.6f, point };
+            var jacket = manager ? Material("Dispatch managers", new Color(.41f, .25f, .45f))
+                : guard ? Material("Unarmed guards rainwear", new Color(.13f, .22f, .26f))
+                : Material("Felling worker rainwear", new Color(.64f, .34f, .08f));
+            var hat = guard ? Material("Guard cap", new Color(.32f, .40f, .42f))
+                : Material("Work crew helmet", new Color(.91f, .62f, .18f));
+            // Guard names contain " guard " so MissionOneModels applies the guard model.
+            var worker = WorksiteMissionBuilder.Worker(name, jacket, hat, point, yaw, route);
+            worker.transform.SetParent(root, true);
+            if (patrol) worker.waypoints[0].parent.SetParent(root, true);
+            worker.viewDistance = view > 0f ? view : guard ? 8.1f : 5.6f;
+            worker.viewAngle = guard ? 69f : 52f;
+            worker.detectionSeconds = guard ? 2.75f : 3.05f;
+            worker.walkSpeed = guard ? 1.96f : 1.38f;
+            personnel.Add(worker);
+            return worker;
+        }
+
+        private AnimalDistraction AddBird(Transform root, Vector3[] lures)
+        {
+            var feathers = Material("Ranger boots", new Color(0.13f, 0.20f, 0.19f));
+            var gold = Material("Seed gold", new Color(1f, 0.76f, 0.19f));
+            var animal = new GameObject("Bird companion / distraction").AddComponent<AnimalDistraction>();
+            animal.roost = Node("Bird roost", root, P(-44f, 2.8f, -104f));
+            animal.bird = Node("Bird", root, animal.roost.position);
+            Shape("Bird body", PrimitiveType.Sphere, animal.bird.position, P(.37f, .28f, .62f), feathers, animal.bird, false);
+            Shape("Bird wings", PrimitiveType.Cube, animal.bird.position, P(1.04f, .07f, .31f), feathers, animal.bird, false);
+            Shape("Bird bill", PrimitiveType.Sphere, animal.bird.position + P(0, .06f, .33f), P(.16f, .12f, .25f), gold, animal.bird, false);
+            animal.lures = lures.Select((p, i) => Node("Bird lure " + (i + 1), root, p)).ToArray();
+            foreach (Transform lure in animal.lures)
+            {
+                Shape("Lure post", PrimitiveType.Cylinder, lure.position + Vector3.down * .9f, P(.14f, .9f, .14f), feathers, root, false);
+                Shape("Lure marker", PrimitiveType.Sphere, lure.position, Vector3.one * .38f, marker, root, false);
+            }
+            return animal;
+        }
+
+        // The lettering reads correctly from the side the sign faces (yaw 0 faces -z, toward the south).
+        private void Sign(string words, Transform root, Vector3 position, Material color, float width, float yaw = 0f)
+        {
+            var facing = Quaternion.Euler(0, yaw, 0);
+            Box(words + " plate", root, position, P(width, .31f, .09f), color, false).transform.rotation = facing;
+            var letter = Node(words, root, position + facing * Vector3.back * .053f).gameObject.AddComponent<TextMesh>();
+            letter.transform.rotation = facing;
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            letter.font = font;
+            letter.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            letter.text = words;
+            letter.fontSize = 64;
+            letter.characterSize = .053f;
+            letter.anchor = TextAnchor.MiddleCenter;
+            letter.alignment = TextAlignment.Center;
+            letter.color = Color.white;
+            var bounds = letter.GetComponent<MeshRenderer>().bounds.size;
+            letter.transform.localScale *= Mathf.Min(1, (width - .14f) / Mathf.Max(.001f, bounds.x), .216f / Mathf.Max(.001f, bounds.y));
+        }
+
+        private Light Lamp(string name, Transform root, Vector3 point, bool emergency = false)
+        {
+            Box(name + " fixture", root, point, P(.18f, .14f, .16f), amber, false);
+            var lamp = Node(name, root, point + Vector3.down * .15f).gameObject.AddComponent<Light>();
+            lamp.type = LightType.Point;
+            lamp.color = emergency ? new Color(1f, .23f, .10f) : new Color(1f, .76f, .53f);
+            lamp.range = emergency ? 14f : 8f;
+            lamp.intensity = emergency ? 4.6f : 2.85f;
+            return lamp;
+        }
+
+        private static AudioSource Sound(GameObject root, string asset, float volume, bool loop)
+        {
+            var source = root.AddComponent<AudioSource>();
+            source.clip = AssetDatabase.LoadAssetAtPath<AudioClip>($"Assets/ForestRecovery/Audio/{asset}.wav");
+            source.volume = volume;
+            source.loop = loop;
+            source.playOnAwake = false;
+            return source;
+        }
+
+        private static void Road(Transform root, Vector3 a, Vector3 b, float width, Material material)
+        {
+            var middle = (a + b) * .5f;
+            middle.y = .01f;
+            Box("Trail surface", root, middle, P(width, .012f, Vector3.Distance(a, b) + width * .5f), material, false)
+                .transform.rotation = Quaternion.LookRotation(b - a);
+        }
+
+        private static Transform Pin(string name, Transform root, Vector3 p, Material mat)
+            => Box(name, root, p, Vector3.one * .21f, mat, false).transform;
+        private static GameObject Box(string name, Transform root, Vector3 p, Vector3 size, Material mat, bool collide = true)
+            => Shape(name, PrimitiveType.Cube, p, size, mat, root, collide);
+        private static Task Step(int phase, Action action, string label, Transform target)
+            => new Task { phase = phase, action = action, label = label, target = target };
+        private static Transform Node(string name, Transform root, Vector3 position)
+        {
+            var child = new GameObject(name).transform;
+            child.SetParent(root, false);
+            child.position = position;
+            return child;
+        }
+        private static Vector3 P(float x, float y, float z) => new(x, y, z);
+    }
+}

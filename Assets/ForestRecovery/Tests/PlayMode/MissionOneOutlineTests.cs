@@ -137,7 +137,8 @@ namespace ForestRecovery.Tests
 
         private IEnumerator Walk(Key input, float target, bool forward)
         {
-            Keys(input, Key.LeftCtrl);
+            mission.ranger.SetCrouched(true);
+            Keys(input);
             for (int i = 0; i < 520; i++)
             {
                 Vector3 p = mission.ranger.transform.position;
@@ -285,7 +286,8 @@ namespace ForestRecovery.Tests
 
         private IEnumerator MoveFortified(Key direction, float target, bool xAxis, bool decrease, Key modifier)
         {
-            Keys(direction, modifier);
+            if (modifier == Key.LeftCtrl) mission.ranger.SetCrouched(true);
+            Keys(direction, modifier == Key.LeftCtrl ? direction : modifier);
             float axis = 0;
             for (int i = 0; i < 460; i++)
             {

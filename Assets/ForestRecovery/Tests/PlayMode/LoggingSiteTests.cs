@@ -1,0 +1,224 @@
+using System.Collections;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using Action = ForestRecovery.WorksiteOperation.ActionKind;
+
+namespace ForestRecovery.Tests
+{
+    public sealed class LoggingSiteTests
+    {
+        private const string ScenePath = "Assets/ForestRecovery/Scenes/Mission01_LoggingSite.unity";
+        private WorksiteMission mission;
+        private WorksiteOperation operation;
+        private Keyboard keyboard;
+        private float oldFrameTime;
+        private bool oldRunInBackground;
+        private InputSettings.BackgroundBehavior oldBackgroundBehavior;
+#if UNITY_EDITOR
+        private InputSettings.EditorInputBehaviorInPlayMode oldEditorBehavior;
+#endif
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            oldFrameTime = Time.captureDeltaTime;
+            oldRunInBackground = Application.runInBackground;
+            oldBackgroundBehavior = InputSystem.settings.backgroundBehavior;
+            Time.captureDeltaTime = 1f / 60f;
+            Application.runInBackground = true;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+            oldEditorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.editorInputBehaviorInPlayMode =
+                InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            yield return SceneManager.LoadSceneAsync(ScenePath);
+            mission = Object.FindAnyObjectByType<WorksiteMission>();
+            operation = mission.operation;
+            keyboard = InputSystem.AddDevice<Keyboard>();
+            yield return Frames(5);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
+            Time.captureDeltaTime = oldFrameTime;
+            Application.runInBackground = oldRunInBackground;
+            InputSystem.settings.backgroundBehavior = oldBackgroundBehavior;
+#if UNITY_EDITOR
+            InputSystem.settings.editorInputBehaviorInPlayMode = oldEditorBehavior;
+#endif
+        }
+
+        [UnityTest]
+        public IEnumerator StartsHiddenWithFourPhasesAndClosedEscape()
+        {
+            Assert.That(mission.workers.Length, Is.EqualTo(46));
+            Assert.That(operation.tasks.Length, Is.EqualTo(13));
+            Assert.That(mission.ranger.IsCrouching && operation.Concealed, Is.True);
+            Assert.That(operation.gates.Length, Is.EqualTo(1));
+            Assert.That(operation.gates[0].barrier.activeSelf, Is.True);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator WholeMissionCanBeCompletedInOrder()
+        {
+            foreach (var worker in mission.workers) worker.viewDistance = .05f;
+            mission.followCamera.enabled = false;
+            int finished = 0;
+            mission.onMissionCompleted.AddListener(() => finished++);
+
+            yield return Photo(new Vector3(0, 0, -4.1f));
+            yield return Photo(new Vector3(-1.8f, 0, -3.8f));
+            yield return Photo(new Vector3(-3f, 0, -4f));
+            Assert.That(operation.PhotoCount, Is.EqualTo(3));
+
+            Place(Below(operation.Current.target.position));
+            yield return Frames(3);
+            Assert.That(operation.Current.action, Is.EqualTo(Action.Carry), "Reaching the east rim completes the crossing.");
+
+            yield return Interact();
+            Assert.That(mission.ranger.IsCarrying, Is.True);
+            Transform stone = operation.tasks[4].target;
+            yield return Interact();
+            Assert.That(operation.ConveyorOff, Is.True);
+            Assert.That(mission.ranger.IsCarrying, Is.False);
+            Assert.That(Vector3.Distance(stone.position, operation.tasks[5].target.position), Is.LessThan(.01f));
+
+            yield return Interact();
+            Place(Below(operation.Current.target.position));
+            yield return Frames(3);
+            Assert.That(operation.Current.phase, Is.EqualTo(3));
+
+            yield return Photo(new Vector3(0, 0, -1.9f));
+            yield return Photo(new Vector3(0, 0, -1.9f));
+            Place(Below(operation.Current.target.position) + Vector3.back * .85f);
+            Keys(Key.E);
+            yield return Frames(Mathf.CeilToInt(operation.RecordingDuration * 60f) + 8);
+            Keys();
+            yield return Frames(2);
+            Assert.That(operation.ChaseActive, Is.True);
+            Assert.That(operation.gates[0].barrier.activeSelf, Is.False);
+
+            foreach (var marker in operation.escapeWaypoints)
+            {
+                Place(Below(marker.position));
+                yield return Frames(2);
+            }
+            Place(Below(operation.Current.target.position));
+            yield return Frames(2);
+            Assert.That(operation.Current.action, Is.EqualTo(Action.Extract));
+            yield return Interact();
+            Assert.That(operation.Finished, Is.True);
+            Assert.That(finished, Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator RangerClimbsAndJumpsAcrossTheTreetops()
+        {
+            foreach (var worker in mission.workers) worker.viewDistance = .05f;
+            mission.followCamera.enabled = false;
+            mission.missionCamera.transform.rotation = Quaternion.identity;
+            var west = mission.climber.trees[1];
+            Place(west.foot.position + Vector3.back * .3f);
+            yield return Frames(3);
+            yield return Press(Key.C);
+            Assert.That(mission.ranger.IsClimbing, Is.True);
+            Keys(Key.W);
+            for (int i = 0; i < 200 && mission.ranger.IsClimbing; i++) yield return null;
+            Keys();
+            yield return Frames(6);
+            Assert.That(mission.climber.IsOnPerch(west), Is.True);
+
+            // Hold D (east) and jump just before each gap between platforms.
+            float[] edges = { 33.525f, 37.425f, 41.325f, 45.225f };
+            int next = 0;
+            Keys(Key.D);
+            for (int i = 0; i < 400 && mission.ranger.transform.position.x < 47.6f; i++)
+            {
+                var p = mission.ranger.transform.position;
+                Assert.That(p.y, Is.GreaterThan(2f), $"Fell into the gorge at {p}.");
+                if (next < edges.Length && mission.ranger.Grounded && p.x > edges[next] - .4f)
+                {
+                    Keys(Key.D, Key.Space);
+                    yield return null;
+                    Keys(Key.D);
+                    next++;
+                }
+                yield return null;
+            }
+            Keys();
+            Assert.That(mission.ranger.transform.position.x, Is.GreaterThan(47.6f));
+            Assert.That(mission.ranger.transform.position.y, Is.GreaterThan(2.5f));
+        }
+
+        [UnityTest]
+        public IEnumerator FallingIntoTheGorgeReturnsToTheCheckpoint()
+        {
+            Place(new Vector3(40f, 1f, 3f));
+            for (int i = 0; i < 120 && mission.ranger.transform.position.y > -1f && mission.ranger.transform.position.x > 30f; i++)
+                yield return null;
+            yield return Frames(30);
+            Assert.That(Vector3.Distance(mission.ranger.transform.position, mission.startPoint.position), Is.LessThan(1f));
+        }
+
+        [UnityTest]
+        public IEnumerator SqueezeGapSlowsTheRanger()
+        {
+            Place(operation.squeezes[2].bounds.center - Vector3.up);
+            yield return Frames(2);
+            Assert.That(mission.ranger.SpeedScale, Is.LessThan(.5f));
+        }
+
+        private IEnumerator Photo(Vector3 standOffset)
+        {
+            var target = operation.Current.target;
+            Assert.That(operation.Current.action, Is.EqualTo(Action.Photo), operation.Current.label);
+            int before = operation.CompletedTasks;
+            Place(Below(target.position + standOffset));
+            yield return Frames(2);
+            Vector3 eye = mission.ranger.EyePosition;
+            mission.missionCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target.position - eye));
+            Assert.That(mission.CanFrameEvidence(target), Is.True, operation.Current.label);
+            yield return Press(Key.F);
+            Assert.That(operation.CompletedTasks, Is.EqualTo(before + 1));
+        }
+
+        private IEnumerator Interact()
+        {
+            int before = operation.CompletedTasks;
+            string label = operation.Current.label;
+            Place(Below(operation.Current.target.position) + Vector3.back * .85f);
+            yield return Press(Key.E);
+            Assert.That(operation.CompletedTasks, Is.EqualTo(before + 1), label);
+        }
+
+        private void Place(Vector3 position)
+        {
+            mission.ranger.ResetAt(position, Quaternion.identity);
+            Physics.SyncTransforms();
+        }
+
+        private static Vector3 Below(Vector3 position) => new(position.x, .09f, position.z);
+        private void Keys(params Key[] keys) => InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys));
+
+        private IEnumerator Press(Key key)
+        {
+            Keys(key);
+            yield return Frames(3);
+            Keys();
+            yield return Frames(3);
+        }
+
+        private static IEnumerator Frames(int count)
+        {
+            for (int i = 0; i < count; i++) yield return null;
+        }
+    }
+}

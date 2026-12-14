@@ -16,6 +16,10 @@ namespace ForestRecovery
         [Min(0.1f)] public float jumpHeight = 1.15f;
         public bool IsCrouching { get; private set; }
         public bool IsClimbing { get; private set; }
+        // Carrying a heavy object: slower, upright, no jumping.
+        public bool IsCarrying { get; set; }
+        // Set by squeeze gaps and similar spaces that force a slow pace.
+        public float SpeedScale { get; set; } = 1f;
         public bool Grounded => controller != null && controller.isGrounded;
         public Vector3 EyePosition => transform.position + Vector3.up * (IsCrouching ? 0.82f : 1.55f);
         public event Action<Vector3, float> MadeNoise;
@@ -25,7 +29,7 @@ namespace ForestRecovery
         private float standingHeight;
         private Vector3 standingCenter;
         private Vector3 standingBodyScale;
-        private bool spawnCrouch;
+        private bool crouchToggled;
         private readonly Collider[] clearance = new Collider[8];
 
         private void Awake()
@@ -46,10 +50,11 @@ namespace ForestRecovery
                 input.x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
                 input.y = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
             }
-            bool holdingCrouch = keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
-            if (holdingCrouch || input.sqrMagnitude > 0f || (keyboard != null && keyboard.spaceKey.isPressed))
-                spawnCrouch = false;
-            if (allowCrouch) UpdateCrouch(spawnCrouch || holdingCrouch);
+            // Ctrl toggles crouch: press once to crouch, again to stand.
+            if (keyboard != null && (keyboard.leftCtrlKey.wasPressedThisFrame || keyboard.rightCtrlKey.wasPressedThisFrame))
+                crouchToggled = !crouchToggled;
+            if (IsCarrying) crouchToggled = false;
+            if (allowCrouch) UpdateCrouch(crouchToggled);
             // Clamp prevents diagonal movement from being faster than straight movement.
             Vector3 direction = Vector3.ClampMagnitude(new Vector3(input.x, 0, input.y), 1);
             if (cameraTransform != null)
@@ -60,14 +65,14 @@ namespace ForestRecovery
             const float gravity = 22f;
             bool wasGrounded = controller.isGrounded;
             if (wasGrounded && fallSpeed < 0) fallSpeed = -2;
-            if (allowJump && wasGrounded && !IsCrouching && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            if (allowJump && !IsCarrying && wasGrounded && !IsCrouching && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
                 fallSpeed = Mathf.Sqrt(2f * gravity * jumpHeight);
                 MadeNoise?.Invoke(transform.position, 5f);
             }
             fallSpeed = Mathf.Max(fallSpeed - gravity * Time.deltaTime, -30);
-            float speed = IsCrouching ? walkSpeed * 0.48f : walkSpeed;
-            if (allowSprint && !IsCrouching && keyboard != null &&
+            float speed = (IsCrouching ? walkSpeed * 0.48f : walkSpeed) * SpeedScale * (IsCarrying ? 0.6f : 1f);
+            if (allowSprint && !IsCrouching && !IsCarrying && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed))
                 speed *= 1.37f;
             Vector3 before = transform.position;
@@ -86,11 +91,14 @@ namespace ForestRecovery
             }
         }
 
+        // Sets the crouch toggle directly (used by scripted sequences and tests).
+        public void SetCrouched(bool crouched) => crouchToggled = crouched;
+
         public void SetClimbing(bool climbing)
         {
             if (climbing)
             {
-                spawnCrouch = false;
+                crouchToggled = false;
                 UpdateCrouch(false);
             }
             IsClimbing = climbing;
@@ -150,8 +158,9 @@ namespace ForestRecovery
             fallSpeed = 0f;
             stepDistance = 0f;
             IsClimbing = false;
+            SpeedScale = 1f;
             controller.enabled = true;
-            spawnCrouch = crouched;
+            crouchToggled = crouched;
             if (allowCrouch) UpdateCrouch(crouched);
         }
     }

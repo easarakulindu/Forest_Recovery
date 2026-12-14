@@ -116,3 +116,8 @@ InitTestScene*.unity*
 # Keep docs local: only the root README.md goes to GitHub
 *.md
 !/README.md
+
+# Ultimate Nature pack: unused 251 MB HDRI and demo content stay local
+/Assets/InnerverseInteractive/Ultimate Nature – Starter/Environment/Sky/Skyboxes/UNS_HDRI.hdr*
+/Assets/InnerverseInteractive/Ultimate Nature – Starter/Demo/
+/Assets/InnerverseInteractive/Ultimate Nature – Starter/Demo.meta

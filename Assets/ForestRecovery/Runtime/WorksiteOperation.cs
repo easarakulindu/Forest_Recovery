@@ -7,7 +7,7 @@ namespace ForestRecovery
 {
     public sealed class WorksiteOperation : MonoBehaviour
     {
-        public enum ActionKind { Photo, Take, ShutDown, Cross, Record, Extract, Read, Escape }
+        public enum ActionKind { Photo, Take, ShutDown, Cross, Record, Extract, Read, Escape, Carry, Reach }
 
         [Serializable]
         public sealed class Task
@@ -45,10 +45,12 @@ namespace ForestRecovery
         public AudioSource alarm;
         public Light[] alarmLights = Array.Empty<Light>();
         public Transform[] escapeWaypoints = Array.Empty<Transform>();
+        public BoxCollider[] squeezes = Array.Empty<BoxCollider>();
+        public string title = "RAINY WORKSITE";
 
         private const string Statement = "Site manager: Use the forged permit. Load the protected-plot timber tonight.";
         private const string Response = "Dispatch lead: I will change the dispatch record.";
-        private readonly Texture2D[] photographs = new Texture2D[3];
+        private readonly Texture2D[] photographs = new Texture2D[8];
 
         public float RecordingDuration => meetingAudio != null && meetingAudio.clip != null
             ? Mathf.Max(4f, meetingAudio.clip.length) : 4f;
@@ -63,6 +65,12 @@ namespace ForestRecovery
         private Transform safePoint;
         private float pursuitTime;
         private int escapeLeg;
+        private Transform carried;
+        private Transform carriedParent;
+        private Vector3 carriedStart;
+        private Quaternion carriedStartRotation;
+        private int phaseCount;
+        private int photoTotal;
 
         public int CompletedTasks => next;
         public int PhotoCount { get; private set; }
@@ -80,13 +88,33 @@ namespace ForestRecovery
         public float LocalAlert => Mathf.Clamp01(disturbance / 12f) * .35f;
         public string Objective => Finished ? "MISSION COMPLETE  /  Evidence reported"
             : ChaseActive ? $"CAMP ALERT  /  Reach the next exit ({Mathf.CeilToInt(DistanceTo(ObjectiveTarget))} m)"
-            : $"PHASE {Current.phase}/3   {Current.label}   ({Mathf.CeilToInt(DistanceTo(ObjectiveTarget))} m)";
+            : $"PHASE {Current.phase}/{PhaseCount}   {Current.label}   ({Mathf.CeilToInt(DistanceTo(ObjectiveTarget))} m)";
+        public bool Carrying => carried != null && carried.parent == mission.ranger.transform;
+
+        private int PhaseCount
+        {
+            get
+            {
+                if (phaseCount == 0) foreach (var task in tasks) phaseCount = Mathf.Max(phaseCount, task.phase);
+                return phaseCount;
+            }
+        }
+
+        private int PhotoTotal
+        {
+            get
+            {
+                if (photoTotal == 0) foreach (var task in tasks) if (task.action == ActionKind.Photo) photoTotal++;
+                return photoTotal;
+            }
+        }
         public string Hint => Finished ? (startConcealed ? "Photos, both files, the plan and the recording have been reported."
                 : "Three photos, forged permits and meeting recording filed.")
             : ChaseActive ? "Hold Shift to sprint. Follow the escape markers."
             : recording > 0f && Current.action == ActionKind.Record
                 ? $"{Mathf.CeilToInt(RecordingDuration - recording)}s  /  {(recording < 3.85f ? Statement : Response)}"
                 : Current.action == ActionKind.Record ? "Stay near the meeting window and hold E to record."
+                : Carrying ? "Carrying the stone: you move slowly and cannot crouch or jump."
                 : Concealed ? "Concealed in foliage. Stay crouched."
                 : Current.phase == 1 && next == 0 ? "Climb the lookout trunk with C and W, or circle the screen on the ground."
                 : "";
@@ -101,6 +129,7 @@ namespace ForestRecovery
         public void UpdateCover()
         {
             Concealed = false;
+            mission.ranger.SpeedScale = InSqueeze() ? .42f : 1f;
             if (!mission.ranger.IsCrouching) return;
             Vector3 position = mission.ranger.transform.position + Vector3.up * .4f;
             foreach (var bush in bushes)
@@ -109,6 +138,14 @@ namespace ForestRecovery
                 Concealed = true;
                 return;
             }
+        }
+
+        private bool InSqueeze()
+        {
+            Vector3 position = mission.ranger.transform.position + Vector3.up * .6f;
+            foreach (var squeeze in squeezes)
+                if (squeeze != null && squeeze.bounds.Contains(position)) return true;
+            return false;
         }
 
         public void HandleInput(Keyboard keyboard)
@@ -125,6 +162,12 @@ namespace ForestRecovery
                     mission.SetFeedback("Keep moving to the next exit.");
                 }
                 else CompleteTask(task, task.checkpoint);
+                return;
+            }
+            if (task.action == ActionKind.Reach)
+            {
+                // Section transitions complete on arrival; no key press.
+                if (Reachable(task.target, 3f)) CompleteTask(task, task.checkpoint);
                 return;
             }
             if (keyboard == null) return;
@@ -161,7 +204,7 @@ namespace ForestRecovery
                 }
 
                 PhotoCount++;
-                mission.CaptureOperationPhoto(PhotoCount - 1);
+                mission.CaptureOperationPhoto(Mathf.Min(PhotoCount, photographs.Length) - 1);
                 CompleteTask(task, task.checkpoint);
                 return;
             }
@@ -177,8 +220,10 @@ namespace ForestRecovery
 
         private void CompleteTask(Task task, Transform checkpoint)
         {
+            if (task.action == ActionKind.Carry) PickUp(task.target);
             if (task.action == ActionKind.ShutDown)
             {
+                if (carried != null) Drop(task.target.position);
                 if (task.equipmentIndicator == null) conveyorOff = true;
                 RefreshEquipment();
             }
@@ -199,7 +244,9 @@ namespace ForestRecovery
                 mission.SetFeedback("Checkpoint saved. Follow the next objective marker.");
             }
             else if (task.action == ActionKind.Photo)
-                mission.SetFeedback($"Photo secured ({PhotoCount}/3).");
+                mission.SetFeedback($"Photo secured ({PhotoCount}/{PhotoTotal}).");
+            else if (task.action == ActionKind.Carry)
+                mission.SetFeedback("Stone lifted. Carry it to the conveyor.");
             else
                 mission.SetFeedback(task.responder != null
                     ? "Objective secured. Someone is coming to investigate."
@@ -235,8 +282,11 @@ namespace ForestRecovery
             }
 
             next = saved;
-            PhotoCount = Mathf.Min(next, photographs.Length);
-            for (int index = PhotoCount; index < photographs.Length; index++) StorePhoto(index, null);
+            PhotoCount = 0;
+            for (int index = 0; index < next; index++)
+                if (tasks[index].action == ActionKind.Photo) PhotoCount++;
+            for (int index = Mathf.Min(PhotoCount, photographs.Length); index < photographs.Length; index++) StorePhoto(index, null);
+            RestoreCarry();
             pursuitTime = 0f;
             escapeLeg = 0;
             conveyorOff = savedConveyorOff;
@@ -262,6 +312,48 @@ namespace ForestRecovery
             if (alarm == null || ChaseActive == alarm.isPlaying) return;
             if (ChaseActive) alarm.Play();
             else alarm.Stop();
+        }
+
+        private void PickUp(Transform item)
+        {
+            if (carried == null)
+            {
+                carriedParent = item.parent;
+                carriedStart = item.position;
+                carriedStartRotation = item.rotation;
+            }
+            carried = item;
+            item.SetParent(mission.ranger.transform, true);
+            item.localPosition = new Vector3(0f, 2.25f, .1f);
+            mission.ranger.IsCarrying = true;
+        }
+
+        private void Drop(Vector3 position)
+        {
+            carried.SetParent(carriedParent, true);
+            carried.position = position;
+            mission.ranger.IsCarrying = false;
+        }
+
+        // Puts a carried object where the restored task index expects it.
+        private void RestoreCarry()
+        {
+            int carryIndex = Array.FindIndex(tasks, task => task.action == ActionKind.Carry);
+            if (carryIndex < 0) return;
+            Transform item = tasks[carryIndex].target;
+            if (carried == null)
+            {
+                carried = item;
+                carriedParent = item.parent;
+                carriedStart = item.position;
+                carriedStartRotation = item.rotation;
+            }
+            mission.ranger.IsCarrying = false;
+            item.SetParent(carriedParent, true);
+            int dropIndex = Array.FindIndex(tasks, carryIndex + 1, task => task.action == ActionKind.ShutDown);
+            if (next <= carryIndex) item.SetPositionAndRotation(carriedStart, carriedStartRotation);
+            else if (dropIndex >= 0 && next > dropIndex) item.position = tasks[dropIndex].target.position;
+            else PickUp(item);
         }
 
         internal bool UpdatePursuit(float seconds)

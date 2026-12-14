@@ -23,6 +23,8 @@ namespace ForestRecovery
         public AnimalDistraction animal;
         public WorksiteOperation operation;
         public UnityEvent onMissionCompleted = new UnityEvent();
+        [Tooltip("Falling below this height returns the ranger to the last checkpoint.")]
+        public float fallLimit = -100f;
 
         public WorksiteObjective Objective { get; private set; }
         public bool Detected { get; private set; }
@@ -37,7 +39,7 @@ namespace ForestRecovery
         private WorksiteObjective savedObjective;
         private int retries;
         private float peakAlert;
-        private string feedback = "Follow the path. Hold Ctrl to duck under the low timber.";
+        private string feedback = "Follow the path. Press Ctrl to duck under the low timber.";
         private Texture2D photo;
         private bool capturing;
         private GUIStyle titleStyle;
@@ -66,6 +68,12 @@ namespace ForestRecovery
                 return;
             }
             if (Detected || Objective == WorksiteObjective.Complete) return;
+            if (ranger.transform.position.y < fallLimit)
+            {
+                RetryCheckpoint();
+                feedback = "You fell. Back to the last checkpoint.";
+                return;
+            }
 
             if (operation != null) operation.UpdateCover();
             UpdateWorkers();
@@ -254,8 +262,8 @@ namespace ForestRecovery
             if (operation != null) operation.Restore(true);
             RetryCheckpoint();
             feedback = operation != null && operation.startConcealed
-                ? "Hidden in the brush. Hold Ctrl to stay low as you move toward the lookout."
-                : "Follow the path. Hold Ctrl to duck under the low timber.";
+                ? "Hidden in the brush. Press Ctrl to stand or stay low as you move toward the lookout."
+                : "Follow the path. Press Ctrl to duck under the low timber.";
         }
 
         public void RetryCheckpoint()
@@ -288,7 +296,7 @@ namespace ForestRecovery
                 if (worker != null) worker.ResetPatrol();
             feedback = operation != null && operation.ChaseActive ? "Escape restarted. Hold Shift and follow the exit markers."
                 : CheckpointSaved ? "Restored to the last checkpoint."
-                : "Back at the start. Hold Ctrl to duck under the low timber.";
+                : "Back at the start. Press Ctrl to duck under the low timber.";
         }
 
         private void OnDestroy()
@@ -345,7 +353,7 @@ namespace ForestRecovery
             float h = Screen.height / scale;
 
             DrawRect(new Rect(16, 16, 408, 112), new Color(0.045f, 0.09f, 0.10f, 0.92f));
-            GUI.Label(new Rect(30, 25, 380, 25), operation != null ? "RAINY WORKSITE" : "WORKSITE RECON", titleStyle);
+            GUI.Label(new Rect(30, 25, 380, 25), operation != null ? operation.title : "WORKSITE RECON", titleStyle);
             GUI.Label(new Rect(30, 58, 380, 23), ObjectiveText(), bodyStyle);
             string status = RangerVisible ? "IN SIGHT" : ranger.IsCrouching ? "CROUCHED" : "UPRIGHT";
             GUI.Label(new Rect(30, 90, 140, 22), Detected ? "DETECTED" : status, bodyStyle);
@@ -355,7 +363,8 @@ namespace ForestRecovery
             DrawRect(new Rect(w - 302, 16, 286, 144), new Color(0.045f, 0.09f, 0.10f, 0.92f));
             string movementHelp = ranger.IsClimbing
                 ? "W / S climb  /  SPACE release"
-                : ranger.allowSprint ? "WASD move  /  SHIFT sprint" : "WASD move  /  CTRL crouch  /  SPACE jump";
+                : ranger.IsCarrying ? "WASD move slowly while carrying"
+                : ranger.allowSprint ? "WASD move  /  SHIFT sprint" : "WASD move  /  CTRL crouch/stand  /  SPACE jump";
             GUI.Label(new Rect(w - 288, 25, 266, 22), movementHelp, bodyStyle);
             GUI.Label(new Rect(w - 288, 50, 266, 22), "RMB or arrows look  /  C climb or descend", bodyStyle);
             GUI.Label(new Rect(w - 288, 75, 266, 22), "E interact  /  F photo  /  Q send bird", bodyStyle);
@@ -379,6 +388,8 @@ namespace ForestRecovery
                     string marker = task.action == WorksiteOperation.ActionKind.Photo
                         ? (CanFrameEvidence(task.target) ? "EVIDENCE READY [F]" : "PHOTO EVIDENCE")
                         : task.action == WorksiteOperation.ActionKind.Escape ? "ESCAPE ROUTE"
+                        : task.action == WorksiteOperation.ActionKind.Reach ? "CONTINUE"
+                        : task.action == WorksiteOperation.ActionKind.Carry ? "HEAVY STONE [E]"
                         : task.alternateTarget != null ? "MAIN GATE [E]" : "OBJECTIVE [E]";
                     Marker(operation.ObjectiveTarget.position, marker, scale, w, h);
                     if (task.alternateTarget != null)

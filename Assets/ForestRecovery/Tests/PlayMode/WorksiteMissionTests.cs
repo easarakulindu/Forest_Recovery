@@ -297,8 +297,8 @@ namespace ForestRecovery.Tests
 
         private IEnumerator WalkTo(float target, Key key, bool crouching, bool useX)
         {
-            if (crouching) Keys(key, Key.LeftCtrl);
-            else Keys(key);
+            mission.ranger.SetCrouched(crouching);
+            Keys(key);
             bool positive = key == Key.W || key == Key.D;
             for (int i = 0; i < 430; i++)
             {
