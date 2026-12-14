@@ -146,10 +146,13 @@ namespace ForestRecovery.Editor
             var cutlineTasks = BuildCutline(cutline, mission);
 
             // Transition 1: the gorge can only be crossed through the treetops, in either direction.
-            var trees = BuildCanopy(canopy, out var eastRim);
+            var trees = BuildCanopy(canopy, out var eastRim, out var vine);
             mission.climber = mission.ranger.gameObject.AddComponent<RangerTreeClimber>();
             mission.climber.ranger = mission.ranger;
             mission.climber.trees = trees.Prepend(cutlineTasks.lookout).ToArray();
+            mission.swing = mission.ranger.gameObject.AddComponent<RangerRopeSwing>();
+            mission.swing.ranger = mission.ranger;
+            mission.swing.ropes = new[] { vine };
 
             var yardTasks = BuildYard(yard, operation);
             var squeezeExit = BuildSqueeze(squeeze, operation);
@@ -482,21 +485,32 @@ namespace ForestRecovery.Editor
 
         // ---------------------------------------------------------------- transition 1
 
-        private ClimbableTree[] BuildCanopy(Transform root, out Transform eastRim)
+        private ClimbableTree[] BuildCanopy(Transform root, out Transform eastRim, out SwingRope rope)
         {
             // The prefab's perch platform sits 0.7 m to the side and 0.86 m in front of its origin.
             var west = Lookout(root, P(32f, 0f, 3.86f), 0f);
             var east = Lookout(root, P(48.425f, 0f, 2.14f), 180f);
             var plank = Material("Canopy plank", new Color(.42f, .30f, .17f));
             var leaves = Material("Canopy leaves", new Color(.13f, .31f, .17f));
-            foreach (float x in new[] { 36.325f, 40.225f, 44.125f })
+            // Two wide treetop platforms; the 5.6 m gap between them needs the vine swing.
+            foreach (float x in new[] { 35.51f, 44.94f })
             {
-                Box("Treetop platform", root, P(x, 3.02f, 3f), P(2.2f, .22f, 2.2f), plank);
-                Shape("Gorge tree trunk", PrimitiveType.Cylinder, P(x, -1.5f, 4.6f), P(.75f, 7.6f, .75f), timber, root);
-                Shape("Gorge tree crown", PrimitiveType.Sphere, P(x, 7.2f, 4.4f), P(5f, 4f, 5f), leaves, root, false);
+                Box("Treetop platform", root, P(x, 3.02f, 3f), P(3.83f, .22f, 2.2f), plank);
+                Shape("Gorge tree trunk", PrimitiveType.Cylinder, P(x, 2.5f, 4.6f), P(.75f, 9.6f, .75f), timber, root);
+                Shape("Gorge tree crown", PrimitiveType.Sphere, P(x, 12.4f, 4.4f), P(6f, 4.5f, 6f), leaves, root, false);
                 Box("Platform brace", root, P(x, 2.6f, 3.9f), P(.16f, .8f, 1.6f), timber, false);
             }
-            Sign("TREETOP ROUTE", root, P(30f, 2.2f, 1.2f), marker, 1.9f, 90f);
+            // A branch spans the gorge between the two crowns, with the vine hanging from its middle.
+            Box("Overhead branch", root, P(40.225f, 11.4f, 4f), P(9.6f, .4f, .4f), timber, false);
+            Box("Vine anchor twig", root, P(40.225f, 11.25f, 3.5f), P(.25f, .25f, 1.1f), timber, false);
+            var pivot = Node("Vine pivot", root, P(40.225f, 11.1f, 3f));
+            pivot.rotation = Quaternion.Euler(0, 90, 0);
+            rope = pivot.gameObject.AddComponent<SwingRope>();
+            rope.pivot = pivot;
+            rope.length = 6f;
+            var vine = Material("Hanging vine", new Color(.20f, .36f, .14f));
+            rope.ropeVisual = Shape("Vine", PrimitiveType.Cylinder, P(40.225f, 8.1f, 3f), P(.09f, 3f, .09f), vine, root, false).transform;
+            Sign("TREETOP ROUTE - SWING", root, P(30f, 2.2f, 1.2f), marker, 1.9f, 90f);
             eastRim = Node("Gorge crossed (checkpoint)", root, P(51.5f, .09f, 3f));
             eastRim.rotation = Quaternion.Euler(0, 110, 0);
             return new[] { west, east };

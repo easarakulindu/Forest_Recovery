@@ -217,6 +217,7 @@ namespace ForestRecovery.Tests
 
             worker.transform.SetPositionAndRotation(new Vector3(2.1f, 0, 4), Quaternion.Euler(0, -90, 0));
             Keys();
+            mission.ranger.SetCrouched(false);
             yield return Frames(105);
             Assert.That(mission.Detected, Is.True);
             Assert.That(mission.ranger.enabled, Is.False);

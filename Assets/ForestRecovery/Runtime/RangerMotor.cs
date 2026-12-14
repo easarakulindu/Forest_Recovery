@@ -20,6 +20,9 @@ namespace ForestRecovery
         public bool IsCarrying { get; set; }
         // Set by squeeze gaps and similar spaces that force a slow pace.
         public float SpeedScale { get; set; } = 1f;
+        public Vector3 Velocity { get; private set; }
+        private Vector3 launchVelocity;
+        private bool launched;
         public bool Grounded => controller != null && controller.isGrounded;
         public Vector3 EyePosition => transform.position + Vector3.up * (IsCrouching ? 0.82f : 1.55f);
         public event Action<Vector3, float> MadeNoise;
@@ -76,7 +79,11 @@ namespace ForestRecovery
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed))
                 speed *= 1.37f;
             Vector3 before = transform.position;
-            CollisionFlags contact = controller.Move((direction * speed + Vector3.up * fallSpeed) * Time.deltaTime);
+            // After a rope release the launch momentum carries the ranger, with limited air control.
+            Vector3 horizontal = launched ? launchVelocity + direction * speed * .3f : direction * speed;
+            CollisionFlags contact = controller.Move((horizontal + Vector3.up * fallSpeed) * Time.deltaTime);
+            if (Time.deltaTime > 0f) Velocity = (transform.position - before) / Time.deltaTime;
+            if (launched && controller.isGrounded && fallSpeed <= 0f) launched = false;
             if ((contact & CollisionFlags.Above) != 0 && fallSpeed > 0f) fallSpeed = 0f;
             if (allowJump && !wasGrounded && controller.isGrounded && fallSpeed < -5f)
                 MadeNoise?.Invoke(transform.position, 7f);
@@ -111,6 +118,20 @@ namespace ForestRecovery
             Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
             if (body != null && horizontal.sqrMagnitude > 0.001f)
                 body.rotation = Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(horizontal), 540f * Time.deltaTime);
+        }
+
+        public void HangAt(Vector3 point)
+        {
+            Vector3 before = transform.position;
+            controller.Move(point - before);
+            if (Time.deltaTime > 0f) Velocity = (transform.position - before) / Time.deltaTime;
+        }
+
+        public void Launch(Vector3 velocity)
+        {
+            launchVelocity = Vector3.ProjectOnPlane(velocity, Vector3.up);
+            fallSpeed = velocity.y;
+            launched = true;
         }
 
         public bool ClimbTowards(Vector3 point, float speed)
@@ -159,6 +180,8 @@ namespace ForestRecovery
             stepDistance = 0f;
             IsClimbing = false;
             SpeedScale = 1f;
+            launched = false;
+            Velocity = Vector3.zero;
             controller.enabled = true;
             crouchToggled = crouched;
             if (allowCrouch) UpdateCrouch(crouched);

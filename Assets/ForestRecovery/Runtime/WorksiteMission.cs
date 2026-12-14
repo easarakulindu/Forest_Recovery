@@ -20,6 +20,7 @@ namespace ForestRecovery
         public Transform evidenceSubject;
         public Transform extraction;
         public RangerTreeClimber climber;
+        public RangerRopeSwing swing;
         public AnimalDistraction animal;
         public WorksiteOperation operation;
         public UnityEvent onMissionCompleted = new UnityEvent();
@@ -271,6 +272,7 @@ namespace ForestRecovery
             StopAllCoroutines();
             capturing = false;
             if (climber != null) climber.CancelClimb();
+            if (swing != null) swing.CancelSwing();
             if (animal != null) animal.Recall();
             Objective = savedObjective;
             Detected = false;
@@ -361,7 +363,9 @@ namespace ForestRecovery
             DrawRect(new Rect(167, 94, 237 * Alert, 12), Color.Lerp(new Color(1f, 0.7f, 0.21f), new Color(1f, 0.21f, 0.13f), Alert));
 
             DrawRect(new Rect(w - 302, 16, 286, 144), new Color(0.045f, 0.09f, 0.10f, 0.92f));
-            string movementHelp = ranger.IsClimbing
+            string movementHelp = swing != null && swing.IsSwinging
+                ? "Hold the swing direction  /  SPACE let go"
+                : ranger.IsClimbing
                 ? "W / S climb  /  SPACE release"
                 : ranger.IsCarrying ? "WASD move slowly while carrying"
                 : ranger.allowSprint ? "WASD move  /  SHIFT sprint" : "WASD move  /  CTRL crouch/stand  /  SPACE jump";

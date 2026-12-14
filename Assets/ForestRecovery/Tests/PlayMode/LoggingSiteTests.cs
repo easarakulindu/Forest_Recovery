@@ -136,24 +136,34 @@ namespace ForestRecovery.Tests
             yield return Frames(6);
             Assert.That(mission.climber.IsOnPerch(west), Is.True);
 
-            // Hold D (east) and jump just before each gap between platforms.
-            float[] edges = { 33.525f, 37.425f, 41.325f, 45.225f };
-            int next = 0;
+            // Hold D (east): jump off the first platform, catch the vine, pump, let go, land.
             Keys(Key.D);
-            for (int i = 0; i < 400 && mission.ranger.transform.position.x < 47.6f; i++)
+            bool jumped = false, swung = false;
+            for (int i = 0; i < 600 && mission.ranger.transform.position.x < 47.6f; i++)
             {
                 var p = mission.ranger.transform.position;
-                Assert.That(p.y, Is.GreaterThan(2f), $"Fell into the gorge at {p}.");
-                if (next < edges.Length && mission.ranger.Grounded && p.x > edges[next] - .4f)
+                Assert.That(p.y, Is.GreaterThan(1.5f), $"Fell into the gorge at {p}.");
+                if (!jumped && mission.ranger.Grounded && p.x > 37.0f)
                 {
                     Keys(Key.D, Key.Space);
                     yield return null;
                     Keys(Key.D);
-                    next++;
+                    jumped = true;
+                }
+                else if (mission.swing.IsSwinging)
+                {
+                    swung = true;
+                    if (mission.swing.Hands.x > 41.2f && mission.swing.Current.AngularSpeed > 0f)
+                    {
+                        Keys(Key.D, Key.Space);
+                        yield return null;
+                        Keys(Key.D);
+                    }
                 }
                 yield return null;
             }
             Keys();
+            Assert.That(swung, Is.True, "The ranger should catch the vine.");
             Assert.That(mission.ranger.transform.position.x, Is.GreaterThan(47.6f));
             Assert.That(mission.ranger.transform.position.y, Is.GreaterThan(2.5f));
         }
