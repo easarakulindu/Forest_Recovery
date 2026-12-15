@@ -21,6 +21,7 @@ namespace ForestRecovery
         public Transform extraction;
         public RangerTreeClimber climber;
         public RangerRopeSwing swing;
+        public RangerLedgeShimmy shimmy;
         public AnimalDistraction animal;
         public WorksiteOperation operation;
         public UnityEvent onMissionCompleted = new UnityEvent();
@@ -273,6 +274,7 @@ namespace ForestRecovery
             capturing = false;
             if (climber != null) climber.CancelClimb();
             if (swing != null) swing.CancelSwing();
+            if (shimmy != null) shimmy.CancelHang();
             if (animal != null) animal.Recall();
             Objective = savedObjective;
             Detected = false;
@@ -365,6 +367,7 @@ namespace ForestRecovery
             DrawRect(new Rect(w - 302, 16, 286, 144), new Color(0.045f, 0.09f, 0.10f, 0.92f));
             string movementHelp = swing != null && swing.IsSwinging
                 ? "Hold the swing direction  /  SPACE let go"
+                : shimmy != null && shimmy.IsHanging ? "A / D shimmy  /  SPACE drop"
                 : ranger.IsClimbing
                 ? "W / S climb  /  SPACE release"
                 : ranger.IsCarrying ? "WASD move slowly while carrying"

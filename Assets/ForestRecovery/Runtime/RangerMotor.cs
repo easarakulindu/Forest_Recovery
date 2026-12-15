@@ -141,6 +141,16 @@ namespace ForestRecovery
             return (point - transform.position).sqrMagnitude <= 0.0064f;
         }
 
+        // Moves without collision, for short scripted moves such as pulling up over a ledge.
+        public bool GlideTowards(Vector3 point, float speed)
+        {
+            Vector3 before = transform.position;
+            transform.position = Vector3.MoveTowards(before, point, speed * Time.deltaTime);
+            Physics.SyncTransforms();
+            if (Time.deltaTime > 0f) Velocity = (transform.position - before) / Time.deltaTime;
+            return (point - transform.position).sqrMagnitude <= 0.0004f;
+        }
+
         private void UpdateCrouch(bool requested)
         {
             if (requested == IsCrouching || (!requested && !CanStand())) return;

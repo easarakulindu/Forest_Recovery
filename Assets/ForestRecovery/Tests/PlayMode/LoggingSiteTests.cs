@@ -169,6 +169,32 @@ namespace ForestRecovery.Tests
         }
 
         [UnityTest]
+        public IEnumerator RangerShimmiesAcrossTheGorgeLedgeAndClimbsOut()
+        {
+            foreach (var worker in mission.workers) worker.viewDistance = .05f;
+            mission.followCamera.enabled = false;
+            mission.missionCamera.transform.rotation = Quaternion.identity;
+            Place(new Vector3(33.4f, .2f, 5.6f));
+            yield return Frames(3);
+
+            // Hold D (east): walk off the west rim, catch the ledge, shimmy, climb out on the east rim.
+            Keys(Key.D);
+            bool hung = false;
+            for (int i = 0; i < 900 && mission.ranger.transform.position.x < 47.4f; i++)
+            {
+                hung |= mission.shimmy.IsHanging;
+                Assert.That(mission.ranger.transform.position.y, Is.GreaterThan(-2.6f), "Missed the ledge.");
+                yield return null;
+            }
+            Keys();
+            yield return Frames(10);
+            Assert.That(hung, Is.True, "The ranger should catch the ledge.");
+            Assert.That(mission.shimmy.IsHanging || mission.ranger.IsClimbing, Is.False);
+            Assert.That(mission.ranger.transform.position.x, Is.GreaterThan(47.4f));
+            Assert.That(mission.ranger.transform.position.y, Is.GreaterThan(-.5f));
+        }
+
+        [UnityTest]
         public IEnumerator FallingIntoTheGorgeReturnsToTheCheckpoint()
         {
             Place(new Vector3(40f, 1f, 3f));

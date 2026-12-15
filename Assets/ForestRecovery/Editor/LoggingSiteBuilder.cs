@@ -147,12 +147,16 @@ namespace ForestRecovery.Editor
 
             // Transition 1: the gorge can only be crossed through the treetops, in either direction.
             var trees = BuildCanopy(canopy, out var eastRim, out var vine);
+            var ledge = BuildLedge(canopy);
             mission.climber = mission.ranger.gameObject.AddComponent<RangerTreeClimber>();
             mission.climber.ranger = mission.ranger;
             mission.climber.trees = trees.Prepend(cutlineTasks.lookout).ToArray();
             mission.swing = mission.ranger.gameObject.AddComponent<RangerRopeSwing>();
             mission.swing.ranger = mission.ranger;
             mission.swing.ropes = new[] { vine };
+            mission.shimmy = mission.ranger.gameObject.AddComponent<RangerLedgeShimmy>();
+            mission.shimmy.ranger = mission.ranger;
+            mission.shimmy.ledges = new[] { ledge };
 
             var yardTasks = BuildYard(yard, operation);
             var squeezeExit = BuildSqueeze(squeeze, operation);
@@ -525,6 +529,24 @@ namespace ForestRecovery.Editor
             eastRim = Node("Gorge crossed (checkpoint)", root, P(51.5f, .09f, 3f));
             eastRim.rotation = Quaternion.Euler(0, 110, 0);
             return new[] { west, east };
+        }
+
+        // A rock fin spans the gorge just north of the treetops. Its south face carries a ledge:
+        // walk off either rim beside the fin, catch the ledge, shimmy across and climb out.
+        private ShimmyLedge BuildLedge(Transform root)
+        {
+            const float face = 6.2f, top = .2f;
+            var rock = Material("Gorge rock", new Color(.36f, .36f, .33f));
+            Box("Gorge rock fin", root, P(RavineX, -1.5f, face + .6f), P(13f, 15f, 1.2f), rock);
+            Box("Shimmy ledge lip", root, P(RavineX, top - .09f, face - .1f), P(11.4f, .18f, .2f), marker, false);
+            var ledge = Node("Shimmy ledge", root, P(RavineX, top, face)).gameObject.AddComponent<ShimmyLedge>();
+            ledge.transform.rotation = Quaternion.LookRotation(Vector3.back);
+            ledge.start = Node("Ledge west end", ledge.transform, P(34.6f, top, face));
+            ledge.end = Node("Ledge east end", ledge.transform, P(45.4f, top, face));
+            ledge.startExit = Node("Ledge west exit", ledge.transform, P(32.6f, .1f, 5.3f));
+            ledge.endExit = Node("Ledge east exit", ledge.transform, P(47.6f, .1f, 5.3f));
+            Sign("ROCK LEDGE", root, P(32.6f, 1.6f, 5.9f), marker, 1.4f);
+            return ledge;
         }
 
         // The Blender vine (ArtSource/Mission01/create_vine.py) hangs 6 m from its origin.
