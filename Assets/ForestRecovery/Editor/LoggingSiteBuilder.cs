@@ -537,8 +537,14 @@ namespace ForestRecovery.Editor
         {
             const float face = 6.2f, top = .2f;
             var rock = Material("Gorge rock", new Color(.36f, .36f, .33f));
-            Box("Gorge rock fin", root, P(RavineX, -1.5f, face + .6f), P(13f, 15f, 1.2f), rock);
-            Box("Shimmy ledge lip", root, P(RavineX, top - .09f, face - .1f), P(11.4f, .18f, .2f), marker, false);
+            var fin = Box("Gorge rock fin", root, P(RavineX, -1.5f, face + .6f), P(13f, 15f, 1.2f), rock);
+            var lip = Box("Shimmy ledge lip", root, P(RavineX, top - .09f, face - .1f), P(11.4f, .18f, .2f), marker, false);
+            if (RockFin(root, P(RavineX, 0f, face)))
+            {
+                // The Blender model carries the look (ledge included); the box stays as the collider.
+                fin.GetComponent<Renderer>().enabled = false;
+                lip.GetComponent<Renderer>().enabled = false;
+            }
             var ledge = Node("Shimmy ledge", root, P(RavineX, top, face)).gameObject.AddComponent<ShimmyLedge>();
             ledge.transform.rotation = Quaternion.LookRotation(Vector3.back);
             ledge.start = Node("Ledge west end", ledge.transform, P(34.6f, top, face));
@@ -547,6 +553,50 @@ namespace ForestRecovery.Editor
             ledge.endExit = Node("Ledge east exit", ledge.transform, P(47.6f, .1f, 5.3f));
             Sign("ROCK LEDGE", root, P(32.6f, 1.6f, 5.9f), marker, 1.4f);
             return ledge;
+        }
+
+        // The Blender rock fin (ArtSource/Mission01/create_rock_fin.py): origin at the centre of the
+        // ledge face at rim height, rock behind it to the north, ledge top 0.2 m up.
+        private static bool RockFin(Transform root, Vector3 faceCentre)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ForestRecovery/Art/RockFin/RockFin.fbx");
+            if (model == null)
+                return false;
+            // Materials first: Scanned() can reimport textures, which would reset a fresh prefab instance.
+            var byName = new System.Collections.Generic.Dictionary<string, Material>
+            {
+                ["FinRock"] = Scanned("Fin rock", "aerial_rocks_02"),
+                ["FinLedge"] = Material("Fin ledge", new Color(.72f, .63f, .44f)),
+            };
+            var fin = (GameObject)PrefabUtility.InstantiatePrefab(model, root);
+            fin.name = "Gorge rock fin model";
+            fin.transform.SetPositionAndRotation(faceCentre, Quaternion.Euler(0f, 180f, 0f));
+            foreach (var renderer in fin.GetComponentsInChildren<Renderer>())
+            {
+                renderer.sharedMaterials = renderer.sharedMaterials
+                    .Select(m => m != null && byName.TryGetValue(m.name, out var mat) ? mat : m).ToArray();
+            }
+            return true;
+        }
+
+        // A URP Lit material from a Poly Haven photo-scanned texture set (CC0) under Art/Textures/PolyHaven.
+        private static Material Scanned(string name, string stem)
+        {
+            string dir = $"Assets/ForestRecovery/Art/Textures/PolyHaven/{stem}/{stem}";
+            var normalPath = dir + "_nor_gl_2k.jpg";
+            if (AssetImporter.GetAtPath(normalPath) is TextureImporter importer && importer.textureType != TextureImporterType.NormalMap)
+            {
+                importer.textureType = TextureImporterType.NormalMap;
+                importer.SaveAndReimport();
+            }
+            var material = Material(name, Color.white);
+            material.SetColor("_BaseColor", Color.white);
+            material.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "_Diffuse_2k.jpg"));
+            material.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath));
+            material.EnableKeyword("_NORMALMAP");
+            material.SetFloat("_Smoothness", .12f);
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         // The Blender vine (ArtSource/Mission01/create_vine.py) hangs 6 m from its origin.
