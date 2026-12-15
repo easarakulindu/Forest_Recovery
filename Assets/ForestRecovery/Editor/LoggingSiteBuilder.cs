@@ -519,12 +519,39 @@ namespace ForestRecovery.Editor
             rope = pivot.gameObject.AddComponent<SwingRope>();
             rope.pivot = pivot;
             rope.length = 6f;
-            var vine = Material("Hanging vine", new Color(.20f, .36f, .14f));
-            rope.ropeVisual = Shape("Vine", PrimitiveType.Cylinder, P(40.225f, 8.1f, 3f), P(.09f, 3f, .09f), vine, root, false).transform;
+            rope.ropeVisual = SwingVine(root, pivot.position);
+            rope.stretchVisual = rope.ropeVisual.name == "Vine";
             Sign("TREETOP ROUTE - SWING", root, P(30f, 2.2f, 1.2f), marker, 1.9f, 90f);
             eastRim = Node("Gorge crossed (checkpoint)", root, P(51.5f, .09f, 3f));
             eastRim.rotation = Quaternion.Euler(0, 110, 0);
             return new[] { west, east };
+        }
+
+        // The Blender vine (ArtSource/Mission01/create_vine.py) hangs 6 m from its origin.
+        private static Transform SwingVine(Transform root, Vector3 top)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ForestRecovery/Art/SwingVine/SwingVine.fbx");
+            if (model == null)
+                return Shape("Vine", PrimitiveType.Cylinder, top + Vector3.down * 3f, P(.09f, 3f, .09f),
+                    Material("Hanging vine", new Color(.20f, .36f, .14f)), root, false).transform;
+            var vine = (GameObject)PrefabUtility.InstantiatePrefab(model, root);
+            vine.name = "Swing vine";
+            vine.transform.position = top;
+            var bloom = Material("Vine bloom", new Color(1f, .55f, .18f));
+            bloom.EnableKeyword("_EMISSION");
+            bloom.SetColor("_EmissionColor", new Color(.9f, .42f, .1f));
+            EditorUtility.SetDirty(bloom);
+            var byName = new System.Collections.Generic.Dictionary<string, Material>
+            {
+                ["VineBark"] = Material("Vine bark", new Color(.30f, .42f, .12f)),
+                ["VineLeaf"] = Material("Vine leaf", new Color(.35f, .72f, .18f)),
+                ["VineGrip"] = Material("Vine grip", new Color(.80f, .62f, .30f)),
+                ["VineBloom"] = bloom,
+            };
+            foreach (var renderer in vine.GetComponentsInChildren<Renderer>())
+                renderer.sharedMaterials = renderer.sharedMaterials
+                    .Select(m => m != null && byName.TryGetValue(m.name, out var mat) ? mat : m).ToArray();
+            return vine.transform;
         }
 
         // ---------------------------------------------------------------- section 2

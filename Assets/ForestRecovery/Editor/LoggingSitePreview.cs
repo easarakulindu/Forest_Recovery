@@ -35,6 +35,7 @@ namespace ForestRecovery.Editor
             Shot(camera, "02-pool-crew", new Vector3(-12f, 4f, -64f), new Vector3(3f, 1f, -52f));
             Shot(camera, "03-cutline", new Vector3(8f, 4f, 0f), new Vector3(22f, 1f, 10f));
             Shot(camera, "04-canopy", new Vector3(28f, 4.5f, -3f), new Vector3(42f, 3f, 3f));
+            Shot(camera, "04b-vine", new Vector3(34.5f, 4.6f, -2.5f), new Vector3(40.2f, 6.5f, 3f));
             Shot(camera, "05-conveyor", new Vector3(50f, 4f, -14f), new Vector3(63f, 1f, -2f));
             Shot(camera, "06-campsite", new Vector3(58f, 5f, 104f), new Vector3(38f, 1f, 108f));
             Shot(camera, "07-squeeze", new Vector3(10f, 2f, 87f), new Vector3(-6f, 1.2f, 72f));

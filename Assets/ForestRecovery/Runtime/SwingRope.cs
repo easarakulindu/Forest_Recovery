@@ -8,6 +8,9 @@ namespace ForestRecovery
         public Transform pivot;
         public Transform ropeVisual;
         [Min(1f)] public float length = 6f;
+        // True for a primitive stretched between pivot and end; false for a modelled vine
+        // that hangs from its own origin and is only turned to follow the swing.
+        public bool stretchVisual = true;
 
         // Swing angle in radians: 0 hangs straight down, positive leans toward pivot.forward.
         public float Angle { get; set; }
@@ -41,6 +44,12 @@ namespace ForestRecovery
         {
             if (ropeVisual == null || pivot == null) return;
             Vector3 end = End;
+            if (!stretchVisual)
+            {
+                ropeVisual.SetPositionAndRotation(pivot.position,
+                    Quaternion.FromToRotation(Vector3.down, end - pivot.position) * pivot.rotation);
+                return;
+            }
             ropeVisual.position = (pivot.position + end) * .5f;
             ropeVisual.rotation = Quaternion.FromToRotation(Vector3.up, pivot.position - end);
             ropeVisual.localScale = new Vector3(.09f, length * .5f, .09f);
