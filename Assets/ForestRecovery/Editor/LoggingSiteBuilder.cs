@@ -404,7 +404,18 @@ namespace ForestRecovery.Editor
         {
             foreach (var route in new[] { MainRoute, EscapeRoute })
                 for (int i = 0; i < route.Length - 1; i++)
-                    Road(root, P(route[i].x, 0, route[i].y), P(route[i + 1].x, 0, route[i + 1].y), 1.5f, gravel);
+                {
+                    Vector3 a = P(route[i].x, 0, route[i].y), b = P(route[i + 1].x, 0, route[i + 1].y);
+                    float west = RavineX - RavineHalfWidth - .5f, east = RavineX + RavineHalfWidth + .5f;
+                    // The trail stops at each rim: the gorge is crossed through the treetops only.
+                    if (Mathf.Min(a.x, b.x) < west && Mathf.Max(a.x, b.x) > east && a.z > -26f && a.z < 32f)
+                    {
+                        var (lo, hi) = a.x < b.x ? (a, b) : (b, a);
+                        Road(root, lo, Vector3.Lerp(lo, hi, (west - lo.x) / (hi.x - lo.x)), 1.5f, gravel);
+                        Road(root, Vector3.Lerp(lo, hi, (east - lo.x) / (hi.x - lo.x)), hi, 1.5f, gravel);
+                    }
+                    else Road(root, a, b, 1.5f, gravel);
+                }
         }
 
         // ---------------------------------------------------------------- section 1
