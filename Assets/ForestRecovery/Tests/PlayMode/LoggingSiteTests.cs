@@ -209,6 +209,32 @@ namespace ForestRecovery.Tests
             Assert.That(operation.CompletedTasks, Is.EqualTo(before + 1), label);
         }
 
+        [UnityTest]
+        public IEnumerator WorkerCannotWalkThroughAHiddenRangerAndFindsThem()
+        {
+            mission.enabled = false;
+            LoggingWorker worker = null;
+            foreach (var candidate in mission.workers)
+                if (candidate.waypoints != null && candidate.waypoints.Length > 0 &&
+                    Vector3.Distance(candidate.transform.position, candidate.waypoints[0].position) > 4f)
+                { worker = candidate; break; }
+            Assert.That(worker, Is.Not.Null, "a worker with a patrol leg");
+            Vector3 start = worker.transform.position;
+            Vector3 dir = Vector3.ProjectOnPlane(worker.waypoints[0].position - start, Vector3.up).normalized;
+            Place(start + dir * 2f);
+            Assert.That(worker.GetComponent<CapsuleCollider>(), Is.Not.Null);
+
+            for (int i = 0; i < 300 && worker.State != WorkerState.Alerted; i++)
+            {
+                worker.Tick(mission.ranger, Time.deltaTime, true);
+                yield return null;
+            }
+            Vector3 gap = Vector3.ProjectOnPlane(mission.ranger.transform.position - worker.transform.position, Vector3.up);
+            Assert.That(worker.State, Is.EqualTo(WorkerState.Alerted), "bumping into the ranger discovers them");
+            Assert.That(gap.magnitude, Is.GreaterThan(.5f), "the worker stopped instead of passing through");
+            Assert.That(Vector3.Dot(gap, dir), Is.GreaterThan(0f), "the ranger is still ahead of the worker");
+        }
+
         private void Place(Vector3 position)
         {
             mission.ranger.ResetAt(position, Quaternion.identity);

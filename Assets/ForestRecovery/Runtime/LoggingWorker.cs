@@ -37,6 +37,9 @@ namespace ForestRecovery
         private float radioCooldown;
         private MaterialPropertyBlock lampColor;
         private Color lastLampColor;
+        private RangerMotor ranger;
+        private bool bumped;
+        private const float BodyRadius = .3f;
         private float chaseUpdate;
         private Vector3 chaseGoal;
 
@@ -46,6 +49,18 @@ namespace ForestRecovery
             startRotation = transform.rotation;
             path = new NavMeshPath();
             lampColor = new MaterialPropertyBlock();
+            // A solid body so the ranger cannot walk through workers. It stays on the actor's
+            // Ignore Raycast layer, so sight lines, the camera and other workers ignore it.
+            if (GetComponent<Collider>() == null)
+            {
+                var body = gameObject.AddComponent<CapsuleCollider>();
+                body.radius = BodyRadius;
+                body.height = 1.8f;
+                body.center = Vector3.up * .9f;
+                var rb = gameObject.AddComponent<Rigidbody>();
+                rb.isKinematic = true;
+                rb.useGravity = false;
+            }
             ResetPatrol();
         }
 
@@ -53,6 +68,7 @@ namespace ForestRecovery
 
         public void ResetPatrol()
         {
+            bumped = false;
             transform.SetPositionAndRotation(startPosition, startRotation);
             nextWaypoint = 0;
             Suspicion = 0f;
@@ -78,8 +94,22 @@ namespace ForestRecovery
         public bool Tick(RangerMotor ranger, float seconds, bool concealed = false)
         {
             HasRadioReport = false;
+            this.ranger = ranger;
             radioCooldown = Mathf.Max(0f, radioCooldown - seconds);
             HasLineOfSight = !concealed && CanSee(ranger);
+            if (bumped)
+            {
+                // Walking into the ranger gives them away, even inside a bush.
+                bumped = false;
+                LastSeen = ranger.transform.position;
+                Face(LastSeen, 360f);
+                Suspicion = 1f;
+                HasRadioReport = true;
+                radioCooldown = 5f;
+                ChangeState(WorkerState.Alerted);
+                RefreshLamp();
+                return true;
+            }
             if (HasLineOfSight)
             {
                 LastSeen = ranger.transform.position;
@@ -232,10 +262,23 @@ namespace ForestRecovery
             Face(next, 300f * seconds);
             if (Vector3.Angle(transform.forward, delta) > 45f) return false;
             float step = Mathf.Min(delta.magnitude, speed * seconds);
+            if (BlockedByRanger(delta.normalized * step)) return false;
             if (!Physics.SphereCast(transform.position + Vector3.up * 0.63f, 0.20f, delta.normalized,
                 out _, step, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 transform.position += delta.normalized * step;
             return false;
+        }
+
+        // Patrolling workers stop instead of passing through the ranger, and notice them.
+        private bool BlockedByRanger(Vector3 move)
+        {
+            if (ranger == null || State == WorkerState.Alerted) return false;
+            Vector3 toRanger = Vector3.ProjectOnPlane(ranger.transform.position - transform.position, Vector3.up);
+            if (Mathf.Abs(ranger.transform.position.y - transform.position.y) > 1.6f) return false;
+            float reach = BodyRadius + .45f;
+            if (toRanger.magnitude > reach + move.magnitude || Vector3.Dot(toRanger, move) <= 0f) return false;
+            bumped = true;
+            return true;
         }
 
         private float FlatDistance(Vector3 point) => Vector3.ProjectOnPlane(point - transform.position, Vector3.up).magnitude;
