@@ -1546,6 +1546,7 @@ GameObject:
   - component: {fileID: 31109846}
   - component: {fileID: 31109845}
   - component: {fileID: 31109844}
+  - component: {fileID: 31109847}
   m_Layer: 0
   m_Name: Zone_Dump
   m_TagString: Untagged
@@ -1583,11 +1584,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &31109845
 MeshRenderer:
@@ -1646,6 +1647,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 31109842}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &31109847
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 31109842}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Dump Site: the best fix is preventing waste, not only cleaning it up.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &35623679
 GameObject:
   m_ObjectHideFlags: 0
@@ -5550,6 +5573,7 @@ GameObject:
   - component: {fileID: 165335225}
   - component: {fileID: 165335224}
   - component: {fileID: 165335223}
+  - component: {fileID: 165335226}
   m_Layer: 0
   m_Name: Zone_Restoration
   m_TagString: Untagged
@@ -5587,11 +5611,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &165335224
 MeshRenderer:
@@ -5650,6 +5674,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 165335221}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &165335226
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 165335221}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Restoration Area: planting trees helps the forest recover, but healthy soil and habitat matter too.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &165978669
 GameObject:
   m_ObjectHideFlags: 0
@@ -22932,6 +22978,7 @@ GameObject:
   - component: {fileID: 693937084}
   - component: {fileID: 693937083}
   - component: {fileID: 693937082}
+  - component: {fileID: 693937085}
   m_Layer: 0
   m_Name: Zone_MachineYard
   m_TagString: Untagged
@@ -22969,11 +23016,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &693937083
 MeshRenderer:
@@ -23032,6 +23079,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 693937080}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &693937085
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 693937080}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Machine Yard: machines that are repaired and shared create less waste.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &703817339
 GameObject:
   m_ObjectHideFlags: 0
@@ -31941,6 +32010,7 @@ GameObject:
   - component: {fileID: 965120879}
   - component: {fileID: 965120878}
   - component: {fileID: 965120877}
+  - component: {fileID: 965120880}
   m_Layer: 0
   m_Name: Zone_Sorting
   m_TagString: Untagged
@@ -31978,11 +32048,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &965120878
 MeshRenderer:
@@ -32041,6 +32111,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 965120875}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &965120880
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 965120875}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Sorting Area: sort waste into the right bins.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &966505309
 GameObject:
   m_ObjectHideFlags: 0
@@ -49325,6 +49417,7 @@ GameObject:
   - component: {fileID: 1381419642}
   - component: {fileID: 1381419641}
   - component: {fileID: 1381419640}
+  - component: {fileID: 1381419643}
   m_Layer: 0
   m_Name: Zone_Compost
   m_TagString: Untagged
@@ -49362,11 +49455,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &1381419641
 MeshRenderer:
@@ -49425,6 +49518,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1381419638}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &1381419643
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1381419638}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Compost Area: plant scraps break down into soil that helps new plants grow.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &1381985181
 GameObject:
   m_ObjectHideFlags: 0
@@ -67445,6 +67560,7 @@ GameObject:
   - component: {fileID: 1852096567}
   - component: {fileID: 1852096566}
   - component: {fileID: 1852096565}
+  - component: {fileID: 1852096568}
   m_Layer: 0
   m_Name: Zone_Workshop
   m_TagString: Untagged
@@ -67482,11 +67598,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 30, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &1852096566
 MeshRenderer:
@@ -67545,6 +67661,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1852096563}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!114 &1852096568
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1852096563}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259b213515315544682d3e1e394aacbd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::AreaTrigger
+  message: 'Workshop: repairing and reusing items keeps them out of the bin.'
+  duration: 7
+  onlyOnce: 1
+  requires: {fileID: 0}
+  onEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  onExited:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &1852184471
 GameObject:
   m_ObjectHideFlags: 0
