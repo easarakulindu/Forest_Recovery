@@ -3,7 +3,7 @@ using UnityEngine;
 
 public class TreeScatter : MonoBehaviour
 {
-    [SerializeField] private GameObject prefab;
+    [SerializeField] private GameObject[] prefabs;
     [SerializeField] private int count = 500;
     [SerializeField] private Vector2 areaSize = new Vector2(230f, 190f);
     [SerializeField] private float spacing = 4f;
@@ -55,8 +55,8 @@ public class TreeScatter : MonoBehaviour
             }
             if (bad) continue;
 
-            var tree = Instantiate(prefab, new Vector3(x, 0f, z),
-                Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), transform);
+            var tree = Instantiate(prefabs[Random.Range(0, prefabs.Length)], new Vector3(x, 0f, z),
+            Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), transform);
             tree.transform.localScale = Vector3.one * Random.Range(scaleRange.x, scaleRange.y);
             placedPos.Add(p);
         }
