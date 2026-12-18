@@ -1908,6 +1908,18 @@ PrefabInstance:
     m_TransformParent: {fileID: 0}
     m_Modifications:
     - target: {fileID: 3733194157844068418, guid: 74128f7caa0d7cc4186e7d4aadbe9625, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: 74128f7caa0d7cc4186e7d4aadbe9625, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: 74128f7caa0d7cc4186e7d4aadbe9625, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: 74128f7caa0d7cc4186e7d4aadbe9625, type: 3}
       propertyPath: m_LocalPosition.x
       value: -82
       objectReference: {fileID: 0}
@@ -22979,6 +22991,7 @@ GameObject:
   - component: {fileID: 693937083}
   - component: {fileID: 693937082}
   - component: {fileID: 693937085}
+  - component: {fileID: 693937086}
   m_Layer: 0
   m_Name: Zone_MachineYard
   m_TagString: Untagged
@@ -23097,10 +23110,36 @@ MonoBehaviour:
   requires: {fileID: 0}
   onEntered:
     m_PersistentCalls:
-      m_Calls: []
+      m_Calls:
+      - m_Target: {fileID: 693937086}
+        m_TargetAssemblyTypeName: LevelLoader, ForestRecovery.Runtime
+        m_MethodName: Load
+        m_Mode: 1
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument: 
+          m_BoolArgument: 0
+        m_CallState: 2
   onExited:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &693937086
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 693937080}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a49c606137a9c6f49b54a6bff739172d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ForestRecovery.Runtime::LevelLoader
+  sceneName: Mission01_FortifiedWorksite
+  delay: 3
 --- !u!1 &703817339
 GameObject:
   m_ObjectHideFlags: 0
@@ -54287,6 +54326,18 @@ PrefabInstance:
     m_TransformParent: {fileID: 0}
     m_Modifications:
     - target: {fileID: 3733194157844068418, guid: b5b9e688fe069304c8d4e445dd637899, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: b5b9e688fe069304c8d4e445dd637899, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: b5b9e688fe069304c8d4e445dd637899, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: b5b9e688fe069304c8d4e445dd637899, type: 3}
       propertyPath: m_LocalPosition.x
       value: -30
       objectReference: {fileID: 0}
@@ -77136,6 +77187,18 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 3733194157844068418, guid: 4be76e9eac1ef6c4db6e80873e9e0fbc, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: 4be76e9eac1ef6c4db6e80873e9e0fbc, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3733194157844068418, guid: 4be76e9eac1ef6c4db6e80873e9e0fbc, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 3733194157844068418, guid: 4be76e9eac1ef6c4db6e80873e9e0fbc, type: 3}
       propertyPath: m_LocalPosition.x
       value: -86
