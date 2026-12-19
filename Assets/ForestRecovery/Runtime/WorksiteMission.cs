@@ -117,6 +117,7 @@ namespace ForestRecovery
             }
             Alert = 0f;
             RangerVisible = false;
+            if (operation != null && operation.Escaped) return;
             foreach (LoggingWorker worker in workers)
             {
                 if (worker == null) continue;
@@ -391,6 +392,8 @@ namespace ForestRecovery
             {
                 if (operation != null)
                 {
+                  if (!operation.Riding)
+                  {
                     var task = operation.Current;
                     string marker = task.action == WorksiteOperation.ActionKind.Photo
                         ? (CanFrameEvidence(task.target) ? "EVIDENCE READY [F]" : "PHOTO EVIDENCE")
@@ -403,6 +406,7 @@ namespace ForestRecovery
                         Marker(task.alternateTarget.position, "LOW ENTRANCE [E]", scale, w, h);
                     if (operation.CanShutDownGenerator)
                         Marker(operation.generatorSwitch.position, "GENERATOR [E]", scale, w, h);
+                  }
                 }
                 else if (Objective == WorksiteObjective.TakeKey)
                     Marker(keyPickup.transform.position, "KEY  [E]", scale, w, h);

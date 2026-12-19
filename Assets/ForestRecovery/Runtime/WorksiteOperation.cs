@@ -45,6 +45,12 @@ namespace ForestRecovery
         public AudioSource alarm;
         public Light[] alarmLights = Array.Empty<Light>();
         public Transform[] escapeWaypoints = Array.Empty<Transform>();
+        // Chase staging: who gives chase, the path they follow, what they hop over,
+        // and the checkpoint saved at each escape marker (null for none).
+        public LoggingWorker[] pursuers = Array.Empty<LoggingWorker>();
+        public Transform[] chasePath = Array.Empty<Transform>();
+        public Collider[] chaseObstacles = Array.Empty<Collider>();
+        public Transform[] escapeCheckpoints = Array.Empty<Transform>();
         public BoxCollider[] squeezes = Array.Empty<BoxCollider>();
         public string title = "RAINY WORKSITE";
 
@@ -65,6 +71,9 @@ namespace ForestRecovery
         private Transform safePoint;
         private float pursuitTime;
         private int escapeLeg;
+        private int savedLeg;
+        private float[] pursuerArc;
+        private ElephantRide ride;
         private Transform carried;
         private Transform carriedParent;
         private Vector3 carriedStart;
@@ -73,6 +82,10 @@ namespace ForestRecovery
         private int photoTotal;
 
         public int CompletedTasks => next;
+        public bool Riding { get; private set; }
+        // The crew gives up once the ranger reaches the companion.
+        public bool Escaped => next > 0 && tasks[next - 1].action == ActionKind.Escape;
+        public float NearestPursuer { get; private set; }
         public int PhotoCount { get; private set; }
         public Texture2D LatestPhoto => PhotoCount == 0 ? null : photographs[PhotoCount - 1];
         public bool Finished => next == tasks.Length;
@@ -87,6 +100,7 @@ namespace ForestRecovery
             ? escapeWaypoints[escapeLeg] : Current?.target;
         public float LocalAlert => Mathf.Clamp01(disturbance / 12f) * .35f;
         public string Objective => Finished ? "MISSION COMPLETE  /  Evidence reported"
+            : Riding ? "Riding out of the forest"
             : ChaseActive ? $"CAMP ALERT  /  Reach the next exit ({Mathf.CeilToInt(DistanceTo(ObjectiveTarget))} m)"
             : $"PHASE {Current.phase}/{PhaseCount}   {Current.label}   ({Mathf.CeilToInt(DistanceTo(ObjectiveTarget))} m)";
         public bool Carrying => carried != null && carried.parent == mission.ranger.transform;
@@ -110,7 +124,8 @@ namespace ForestRecovery
         }
         public string Hint => Finished ? (startConcealed ? "Photos, both files, the plan and the recording have been reported."
                 : "Three photos, forged permits and meeting recording filed.")
-            : ChaseActive ? "Hold Shift to sprint. Follow the escape markers."
+            : Riding ? ""
+            : ChaseActive ? $"Hold Shift to sprint, Space to jump logs. Nearest pursuer {Mathf.CeilToInt(NearestPursuer)} m."
             : recording > 0f && Current.action == ActionKind.Record
                 ? $"{Mathf.CeilToInt(RecordingDuration - recording)}s  /  {(recording < 3.85f ? Statement : Response)}"
                 : Current.action == ActionKind.Record ? "Stay near the meeting window and hold E to record."
@@ -151,15 +166,24 @@ namespace ForestRecovery
         public void HandleInput(Keyboard keyboard)
         {
             disturbance = Mathf.Max(0f, disturbance - Time.deltaTime);
-            if (Finished) return;
+            if (Finished || Riding) return;
             Task task = Current;
             if (ChaseActive)
             {
-                if (!Reachable(ObjectiveTarget, 1.55f)) return;
+                Vector3 gap = mission.ranger.transform.position - ObjectiveTarget.position;
+                gap.y = 0f;
+                if (gap.sqrMagnitude > 16f) return;
                 if (escapeLeg < escapeWaypoints.Length)
                 {
+                    var reached = escapeLeg < escapeCheckpoints.Length ? escapeCheckpoints[escapeLeg] : null;
                     escapeLeg++;
-                    mission.SetFeedback("Keep moving to the next exit.");
+                    if (reached != null)
+                    {
+                        saved = next;
+                        savedLeg = escapeLeg;
+                        safePoint = reached;
+                    }
+                    mission.SetFeedback(reached != null ? "Checkpoint. Keep running!" : "Keep moving to the next exit.");
                 }
                 else CompleteTask(task, task.checkpoint);
                 return;
@@ -210,8 +234,24 @@ namespace ForestRecovery
             }
 
             if (!keyboard.eKey.wasPressedThisFrame) return;
+            var companion = task.action == ActionKind.Extract ? task.target.GetComponentInParent<ElephantRide>() : null;
+            if (companion != null)
+            {
+                if (Reachable(task.target)) StartCoroutine(RideOut(task, companion));
+                return;
+            }
             if (Reachable(task.target)) CompleteTask(task, task.checkpoint);
             else if (Reachable(task.alternateTarget)) CompleteTask(task, task.alternateCheckpoint);
+        }
+
+        private IEnumerator RideOut(Task task, ElephantRide companion)
+        {
+            Riding = true;
+            ride = companion;
+            mission.SetFeedback("The elephant carries you into the deep forest.");
+            yield return companion.Ride(mission.ranger);
+            Riding = false;
+            CompleteTask(task, null);
         }
 
         private bool Reachable(Transform target, float radius = 2.5f) =>
@@ -238,6 +278,7 @@ namespace ForestRecovery
             if (checkpoint != null)
             {
                 saved = next;
+                savedLeg = 0;
                 safePoint = checkpoint;
                 savedConveyorOff = conveyorOff;
                 savedGeneratorOff = generatorOff;
@@ -279,7 +320,10 @@ namespace ForestRecovery
                 safePoint = null;
                 savedGeneratorOff = false;
                 savedConveyorOff = false;
+                savedLeg = 0;
             }
+            Riding = false;
+            if (ride != null) ride.ResetRide();
 
             next = saved;
             PhotoCount = 0;
@@ -288,7 +332,8 @@ namespace ForestRecovery
             for (int index = Mathf.Min(PhotoCount, photographs.Length); index < photographs.Length; index++) StorePhoto(index, null);
             RestoreCarry();
             pursuitTime = 0f;
-            escapeLeg = 0;
+            escapeLeg = savedLeg;
+            pursuerArc = null;
             conveyorOff = savedConveyorOff;
             generatorOff = savedGeneratorOff;
             disturbance = 0f;
@@ -358,17 +403,92 @@ namespace ForestRecovery
 
         internal bool UpdatePursuit(float seconds)
         {
+            var pack = pursuers.Length > 0 ? pursuers : mission.workers;
+            if (pursuerArc == null) StagePursuers(pack);
             pursuitTime += seconds;
             bool caught = false;
-            var player = mission.ranger.transform.position;
-            for (int i = 0; i < mission.workers.Length; i++)
+            NearestPursuer = float.PositiveInfinity;
+            Vector3 player = mission.ranger.transform.position;
+            for (int i = 0; i < pack.Length; i++)
             {
-                var worker = mission.workers[i];
+                var worker = pack[i];
                 if (worker == null) continue;
-                caught |= worker.Pursue(player, mission.ranger.EyePosition, seconds, i,
-                    pursuitTime > 1.35f + (i % 19) * .14f);
+                Vector3 position = worker.transform.position;
+                float distance = Vector3.Distance(position, player);
+                NearestPursuer = Mathf.Min(NearestPursuer, distance);
+                if (pursuitTime < 1f + i * .12f) continue;
+
+                Vector3 goal = player;
+                if (distance > 6f && chasePath.Length > 1)
+                {
+                    pursuerArc[i] = Mathf.Max(pursuerArc[i], PathArc(position));
+                    goal = PathPoint(pursuerArc[i] + 2.5f, (i % 5 - 2) * .7f);
+                }
+                worker.Chase(goal, 5f + (i % 3) * .2f, ObstacleTop(position), seconds);
+                caught |= worker.Catches(player, mission.ranger.EyePosition);
             }
             return caught;
+        }
+
+        // Lines the pursuers up along the path, a fair distance behind the ranger.
+        private void StagePursuers(LoggingWorker[] pack)
+        {
+            pursuerArc = new float[pack.Length];
+            if (chasePath.Length < 2) return;
+            float ranger = PathArc(mission.ranger.transform.position);
+            for (int i = 0; i < pack.Length; i++)
+            {
+                pursuerArc[i] = Mathf.Max(0f, ranger - 13f - (i % 4) * 1.5f);
+                pack[i].transform.position = PathPoint(pursuerArc[i], (i % 5 - 2) * .7f);
+            }
+        }
+
+        // Distance along the chase path of the point on it closest to the given position.
+        private float PathArc(Vector3 position)
+        {
+            float best = float.MaxValue, arc = 0f, travelled = 0f;
+            for (int i = 0; i < chasePath.Length - 1; i++)
+            {
+                Vector3 a = chasePath[i].position, line = chasePath[i + 1].position - a;
+                float t = Mathf.Clamp01(Vector3.Dot(position - a, line) / line.sqrMagnitude);
+                float distance = (a + line * t - position).sqrMagnitude;
+                if (distance < best)
+                {
+                    best = distance;
+                    arc = travelled + line.magnitude * t;
+                }
+                travelled += line.magnitude;
+            }
+            return arc;
+        }
+
+        private Vector3 PathPoint(float arc, float lateral)
+        {
+            for (int i = 0; ; i++)
+            {
+                Vector3 a = chasePath[i].position, b = chasePath[i + 1].position;
+                float length = Vector3.Distance(a, b);
+                if (arc > length && i < chasePath.Length - 2)
+                {
+                    arc -= length;
+                    continue;
+                }
+                Vector3 side = Vector3.Cross(Vector3.up, (b - a).normalized);
+                Vector3 point = Vector3.Lerp(a, b, arc / length) + side * lateral;
+                point.y = 0f;
+                return point;
+            }
+        }
+
+        private float ObstacleTop(Vector3 position)
+        {
+            foreach (var obstacle in chaseObstacles)
+            {
+                Bounds bounds = obstacle.bounds;
+                bounds.Expand(new Vector3(.8f, 0f, .8f));
+                if (bounds.Contains(new Vector3(position.x, bounds.center.y, position.z))) return obstacle.bounds.max.y;
+            }
+            return 0f;
         }
 
         internal void StorePhoto(int index, Texture2D image)

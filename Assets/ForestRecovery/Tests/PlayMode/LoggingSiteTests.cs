@@ -114,8 +114,12 @@ namespace ForestRecovery.Tests
             Place(Below(operation.Current.target.position));
             yield return Frames(2);
             Assert.That(operation.Current.action, Is.EqualTo(Action.Extract));
-            yield return Interact();
+            Place(Below(operation.Current.target.position));
+            yield return Press(Key.E);
+            Assert.That(operation.Riding, Is.True, "E beside the elephant starts the ride.");
+            for (int i = 0; i < 1500 && !operation.Finished; i++) yield return null;
             Assert.That(operation.Finished, Is.True);
+            Assert.That(mission.ranger.transform.position.z, Is.LessThan(-70f), "The elephant carried the ranger out.");
             Assert.That(finished, Is.EqualTo(1));
         }
 
@@ -210,6 +214,82 @@ namespace ForestRecovery.Tests
             Place(operation.squeezes[2].bounds.center - Vector3.up);
             yield return Frames(2);
             Assert.That(mission.ranger.SpeedScale, Is.LessThan(.5f));
+        }
+
+        [UnityTest]
+        public IEnumerator PursuersCatchAStandingRangerAndRetryReturnsToTheChaseCheckpoint()
+        {
+            yield return SkipToEscape();
+            for (int i = 0; i < 900 && !mission.Detected; i++) yield return null;
+            Assert.That(mission.Detected, Is.True, "Standing still gets the ranger caught.");
+            yield return Press(Key.R);
+            Assert.That(mission.Detected, Is.False);
+            Assert.That(operation.ChaseActive, Is.True);
+
+            // Reach the first two markers, get retried, and come back at the second one.
+            for (int i = 0; i < 2; i++)
+            {
+                Place(Below(operation.escapeWaypoints[i].position));
+                yield return Frames(2);
+            }
+            yield return Press(Key.R);
+            Assert.That(Vector3.Distance(mission.ranger.transform.position, operation.escapeCheckpoints[1].position),
+                Is.LessThan(1f));
+            Assert.That(operation.ObjectiveTarget, Is.EqualTo(operation.escapeWaypoints[2]));
+            yield return Frames(30);
+            Assert.That(mission.Detected, Is.False, "Retrying gives a head start.");
+        }
+
+        // A sprinting ranger who jumps the logs and rounds the crates gets away.
+        [UnityTest]
+        public IEnumerator SprintingThroughTheObstaclesEscapesTheCrew()
+        {
+            yield return SkipToEscape();
+            mission.followCamera.enabled = false;
+            var route = new[]
+            {
+                new Vector2(-50f, 49f), new Vector2(-51f, 40f), new Vector2(-50.8f, 36f), new Vector2(-55f, 24f),
+                new Vector2(-57.1f, 17f), new Vector2(-61.8f, 9f), new Vector2(-62.4f, 7f), new Vector2(-62.1f, 0f),
+                new Vector2(-65f, -10f), new Vector2(-65.5f, -19f), new Vector2(-66f, -22f), new Vector2(-69.1f, -27f),
+                new Vector2(-71f, -34f),
+            };
+            int leg = 0;
+            float jumpAgain = 0f;
+            for (int i = 0; i < 2400 && operation.ChaseActive && !mission.Detected; i++)
+            {
+                Vector3 p = mission.ranger.transform.position;
+                Vector2 to = route[leg] - new Vector2(p.x, p.z);
+                if (to.magnitude < .7f && leg < route.Length - 1) leg++;
+                mission.missionCamera.transform.rotation =
+                    Quaternion.Euler(0f, Mathf.Atan2(to.x, to.y) * Mathf.Rad2Deg, 0f);
+                jumpAgain -= Time.deltaTime;
+                Vector3 ahead = new Vector3(to.x, 0f, to.y).normalized;
+                if (jumpAgain <= 0f && Physics.Raycast(p + Vector3.up * .3f, ahead, 1.2f))
+                {
+                    jumpAgain = .6f;
+                    Keys(Key.W, Key.LeftShift, Key.Space);
+                }
+                else Keys(Key.W, Key.LeftShift);
+                yield return null;
+            }
+            Keys();
+            Assert.That(mission.Detected, Is.False, $"Caught at {mission.ranger.transform.position}.");
+            Assert.That(operation.Escaped, Is.True, $"Stuck at {mission.ranger.transform.position}.");
+        }
+
+        private IEnumerator SkipToEscape()
+        {
+            foreach (var worker in mission.workers) worker.viewDistance = .05f;
+            int record = System.Array.FindIndex(operation.tasks, t => t.action == Action.Record);
+            var next = typeof(WorksiteOperation).GetField("next",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            next.SetValue(operation, record);
+            Place(Below(operation.tasks[record].target.position) + Vector3.back * .85f);
+            Keys(Key.E);
+            yield return Frames(Mathf.CeilToInt(operation.RecordingDuration * 60f) + 8);
+            Keys();
+            yield return Frames(2);
+            Assert.That(operation.ChaseActive, Is.True);
         }
 
         private IEnumerator Photo(Vector3 standOffset)

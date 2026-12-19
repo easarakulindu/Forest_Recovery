@@ -53309,7 +53309,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a49c606137a9c6f49b54a6bff739172d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: ForestRecovery.Runtime::LevelLoader
-  sceneName: Mission01_FortifiedWorksite
+  sceneName: Mission01_LoggingSite
   delay: 3
 --- !u!1 &696534965
 GameObject:

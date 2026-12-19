@@ -17,7 +17,6 @@ namespace ForestRecovery.Editor
     {
         public const string ScenePath = "Assets/ForestRecovery/Scenes/Mission01_RainyWorksite.unity";
 
-        [MenuItem("Forest Recovery/Open Mission 1 (Rainy Worksite)")]
         public static void Open()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;

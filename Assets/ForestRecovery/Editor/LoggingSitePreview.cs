@@ -42,6 +42,7 @@ namespace ForestRecovery.Editor
             Shot(camera, "07-squeeze", new Vector3(10f, 2f, 87f), new Vector3(-6f, 1.2f, 72f));
             Shot(camera, "08-leaders-camp", new Vector3(-17f, 6f, 60f), new Vector3(-40f, 1f, 62f));
             Shot(camera, "09-escape", new Vector3(-48f, 4f, 52f), new Vector3(-56f, 1f, 20f));
+            Shot(camera, "10-elephant", new Vector3(-66f, 3.2f, -41f), new Vector3(-72f, 1.7f, -37.5f));
             Object.DestroyImmediate(camera.gameObject);
             Debug.Log("Logging site previews saved to " + Folder);
         }

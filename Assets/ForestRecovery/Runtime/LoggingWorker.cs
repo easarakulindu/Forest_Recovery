@@ -40,8 +40,6 @@ namespace ForestRecovery
         private RangerMotor ranger;
         private bool bumped;
         private const float BodyRadius = .3f;
-        private float chaseUpdate;
-        private Vector3 chaseGoal;
 
         private void Awake()
         {
@@ -76,7 +74,6 @@ namespace ForestRecovery
             HasRadioReport = false;
             radioCooldown = 0f;
             waiting = 0f;
-            chaseUpdate = 0f;
             ChangeState(WorkerState.Patrol);
             RefreshLamp();
         }
@@ -140,31 +137,28 @@ namespace ForestRecovery
             return State == WorkerState.Alerted;
         }
 
-        internal bool Pursue(Vector3 player, Vector3 playerEye, float seconds, int index, bool active)
+        // Chase movement: run straight at the goal chosen by the operation, which keeps goals on the
+        // escape path, and hop over whatever obstacle top it reports as the height.
+        internal void Chase(Vector3 goal, float speed, float height, float seconds)
         {
             if (State != WorkerState.Alerted)
             {
                 ChangeState(WorkerState.Alerted);
                 Suspicion = 1f;
-                chaseUpdate = (index % 13) * .041f;
-                chaseGoal = transform.position;
                 RefreshLamp();
             }
-            if (!active) return false;
-            chaseUpdate -= seconds;
-            if (chaseUpdate <= 0f)
-            {
-                chaseUpdate = .62f + (index % 7) * .046f;
-                float angle = index * 2.399963f;
-                float spread = FlatDistance(player) > 6f ? (index % 5) * .42f : 0f;
-                chaseGoal = player + new Vector3(Mathf.Cos(angle) * spread, 0f, Mathf.Sin(angle) * spread);
-                chaseGoal.y = 0f;
-            }
-            MoveTo(chaseGoal, Mathf.Clamp(walkSpeed * 1.78f, 2.65f, 4.25f), seconds);
-            return FlatDistance(player) <= .77f && Mathf.Abs(player.y - transform.position.y) < 1.25f &&
-                !Physics.Linecast(transform.position + Vector3.up * 1.22f, playerEye,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            Vector3 position = transform.position;
+            Vector3 flat = Vector3.MoveTowards(new Vector3(position.x, 0f, position.z), new Vector3(goal.x, 0f, goal.z),
+                speed * seconds);
+            flat.y = Mathf.MoveTowards(position.y, height, 6f * seconds);
+            Face(goal, 540f * seconds);
+            transform.position = flat;
         }
+
+        internal bool Catches(Vector3 player, Vector3 playerEye) =>
+            FlatDistance(player) <= .77f && Mathf.Abs(player.y - transform.position.y) < 1.25f &&
+            !Physics.Linecast(transform.position + Vector3.up * 1.22f, playerEye,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
         internal void EndPursuit()
         {

@@ -46,6 +46,8 @@ namespace ForestRecovery.Editor
         private static readonly Vector3[] EscapeRoute =
         {
             new(-50f, 50f, 3.6f), new(-55f, 24f, 3.6f), new(-65f, -10f, 3.6f), new(-71f, -35f, 3.6f),
+            // The elephant carries the ranger out this way.
+            new(-74f, -60f, 3.6f), new(-76f, -84f, 3.6f),
         };
         // Clearings: x, z, radius.
         private static readonly Vector3[] Clearings =
@@ -161,13 +163,16 @@ namespace ForestRecovery.Editor
             var yardTasks = BuildYard(yard, operation);
             var squeezeExit = BuildSqueeze(squeeze, operation);
             var campTasks = BuildCamp(camp, operation);
-            var horse = BuildEscape(escape, operation, campTasks.recordIndex);
+            var companion = BuildEscape(escape, operation, campTasks.recordIndex);
 
             mission.animal = AddBird(cutline, new[]
             {
                 P(-4f, 1.8f, -60f), P(26f, 1.8f, 18f), P(70f, 1.8f, -16f), P(28f, 1.8f, 116f), P(-25f, 1.8f, 72f),
             });
             mission.workers = personnel.ToArray();
+            // The dozen nearest the meeting tent give chase.
+            operation.pursuers = personnel.OrderBy(w => Vector3.Distance(w.transform.position, campTasks.retry.position))
+                .Take(12).ToArray();
             operation.bushes = bushes.ToArray();
             operation.gates = gates.ToArray();
             operation.conveyorRollers = rollers.ToArray();
@@ -191,8 +196,8 @@ namespace ForestRecovery.Editor
                 Step(3, Action.Photo, "Photo the ledger and plan map [F]", campTasks.ledger),
                 new Task { phase = 3, action = Action.Record, label = "Record the leaders' meeting [hold E]",
                     target = campTasks.meeting, checkpoint = campTasks.retry },
-                Step(4, Action.Escape, "Escape to the forest", horse.clearing),
-                Step(4, Action.Extract, "Mount the horse [E]", horse.saddle),
+                Step(4, Action.Escape, "Escape to the forest", companion.clearing),
+                Step(4, Action.Extract, "Mount the elephant [E]", companion.saddle),
             };
 
             MissionOneBuilder.AddRain(operation, mission, root);
@@ -825,11 +830,29 @@ namespace ForestRecovery.Editor
             barrier.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
             gates.Add(new Gate { barrier = barrier, opensAfter = recordIndex + 1 });
 
-            foreach (var (p, yaw) in new[] { (P(-56.3f, .3f, 17f), 10f), (P(-62.1f, .3f, 0f), 5f) })
+            // Obstacles down the valley: fallen logs to jump and crate stacks to run around.
+            var obstacles = new List<Collider>();
+            foreach (var (p, yaw) in new[] { (P(-57.1f, .3f, 17f), 16f), (P(-62.1f, .3f, 0f), 16f), (P(-69.1f, .3f, -27f), 13f) })
             {
-                var log = Shape("Fallen log (jump)", PrimitiveType.Cylinder, p, P(.6f, 3.4f, .6f), timber, root);
+                var log = Shape("Fallen log (jump)", PrimitiveType.Cylinder, p, P(.6f, 4.5f, .6f), timber, root);
                 log.transform.rotation = Quaternion.Euler(0, yaw, 90);
+                obstacles.Add(log.GetComponent<Collider>());
             }
+            foreach (var (p, yaw) in new[] { (P(-54.6f, .7f, 36f), 11f), (P(-57.9f, .7f, 8f), 16f), (P(-69.2f, .7f, -20f), 13f) })
+            {
+                var crates = Box("Crate stack (run around)", root, p, P(3.4f, 1.4f, 1f), timber);
+                crates.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                obstacles.Add(crates.GetComponent<Collider>());
+            }
+            operation.chaseObstacles = obstacles.ToArray();
+            operation.chasePath = new[] { P(-36.5f, 0, 62f), P(-36.5f, 0, 51f), P(-46f, 0, 50f), P(-50f, 0, 50f),
+                    P(-55f, 0, 24f), P(-65f, 0, -10f), P(-71f, 0, -35f) }
+                .Select((p, i) => Node("Chase path " + (i + 1), root, p)).ToArray();
+            var halfway = Node("Chase checkpoint 1", root, P(-55f, .09f, 24f));
+            halfway.rotation = Quaternion.Euler(0, 196, 0);
+            var last = Node("Chase checkpoint 2", root, P(-65f, .09f, -10f));
+            last.rotation = Quaternion.Euler(0, 194, 0);
+            operation.escapeCheckpoints = new[] { null, halfway, last };
             operation.escapeWaypoints = new[]
             {
                 Pin("Escape marker 1", root, P(-48f, .83f, 49f), amber),
@@ -844,22 +867,60 @@ namespace ForestRecovery.Editor
                 AlarmLamp("Valley exit beacon", root, P(-50f, 3f, 45f)),
             };
 
-            // The companion waits in the clearing at the end of the valley.
-            var hide = Material("Horse coat", new Color(.36f, .22f, .12f));
-            var mane = Material("Horse mane", new Color(.12f, .08f, .05f));
-            var horse = Node("Horse companion", root, P(-72f, 0, -37f));
-            Shape("Horse body", PrimitiveType.Capsule, P(-72f, 1.45f, -37f), P(.9f, 1.15f, .9f), hide, horse, false)
-                .transform.rotation = Quaternion.Euler(90, 0, 0);
-            Shape("Horse neck", PrimitiveType.Capsule, P(-72f, 2.15f, -35.8f), P(.45f, .6f, .45f), hide, horse, false)
-                .transform.rotation = Quaternion.Euler(35, 0, 0);
-            Shape("Horse head", PrimitiveType.Cube, P(-72f, 2.55f, -35.3f), P(.35f, .4f, .8f), hide, horse, false);
-            Shape("Horse mane", PrimitiveType.Cube, P(-72f, 2.35f, -36.05f), P(.12f, .5f, .7f), mane, horse, false);
-            foreach (var leg in new[] { P(-72.3f, .55f, -36.3f), P(-71.7f, .55f, -36.3f), P(-72.3f, .55f, -37.8f), P(-71.7f, .55f, -37.8f) })
-                Shape("Horse leg", PrimitiveType.Cylinder, leg, P(.18f, .55f, .18f), hide, horse, false);
-            Box("Saddle", horse, P(-72f, 2.05f, -37f), P(.95f, .15f, .9f), mane, false);
-            var saddle = Pin("Mount the horse", horse, P(-71.1f, 1.3f, -37f), marker);
+            var saddle = Elephant(root, P(-72f, 0, -37f));
             var clearing = Node("Forest clearing (companion)", root, P(-71f, .83f, -33f));
             return (clearing, saddle);
+        }
+
+        // The Blender elephant (ArtSource/Mission01/create_elephant.py). Returns the mount point.
+        private Transform Elephant(Transform root, Vector3 position)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ForestRecovery/Art/Elephant/Elephant.fbx");
+            if (model == null) throw new InvalidOperationException("Missing the elephant model.");
+            // Wrinkled hide: flat grey with the scanned rock normal map at low strength.
+            var skin = Material("Elephant skin", new Color(.36f, .33f, .31f));
+            skin.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(
+                "Assets/ForestRecovery/Art/Textures/PolyHaven/aerial_rocks_02/aerial_rocks_02_nor_gl_2k.jpg"));
+            skin.EnableKeyword("_NORMALMAP");
+            skin.SetFloat("_BumpScale", .35f);
+            skin.SetFloat("_Smoothness", .08f);
+            EditorUtility.SetDirty(skin);
+            var byName = new Dictionary<string, Material>
+            {
+                ["ElephantSkin"] = skin,
+                ["ElephantIvory"] = Material("Elephant ivory", new Color(.86f, .81f, .66f)),
+                ["ElephantEye"] = Material("Elephant eye", new Color(.04f, .03f, .02f)),
+                ["ElephantCloth"] = Material("Elephant saddle cloth", new Color(.55f, .14f, .09f)),
+            };
+
+            var elephant = Node("Elephant companion", root, position);
+            var visual = (GameObject)PrefabUtility.InstantiatePrefab(model, elephant);
+            foreach (var renderer in visual.GetComponentsInChildren<Renderer>())
+                renderer.sharedMaterials = renderer.sharedMaterials
+                    .Select(m => m != null && byName.TryGetValue(m.name, out var mat) ? mat : m).ToArray();
+            Transform Part(string name) => visual.GetComponentsInChildren<Transform>().First(t => t.name == name);
+            // Turn the model so that its tusks lead along +Z.
+            Vector3 nose = (Part("TuskL").GetComponent<Renderer>().bounds.center
+                + Part("TuskR").GetComponent<Renderer>().bounds.center) * .5f - position;
+            visual.transform.RotateAround(position, Vector3.up, -Mathf.Atan2(nose.x, nose.z) * Mathf.Rad2Deg);
+
+            var ride = elephant.gameObject.AddComponent<ElephantRide>();
+            ride.legs = new[] { Part("LegFrontL"), Part("LegFrontR"), Part("LegBackL"), Part("LegBackR") };
+            ride.ears = new[] { Part("EarL"), Part("EarR") };
+            ride.trunk = Part("Trunk");
+            ride.tail = Part("Tail");
+            ride.path = new[] { P(-74f, 0, -60f), P(-76f, 0, -80f) }
+                .Select((p, i) => Node("Ride path " + (i + 1), root, p)).ToArray();
+            var saddle = Pin("Mount the elephant", elephant, position + P(1.35f, 1.3f, 0f), marker);
+
+            // Solid to the ranger; on Ignore Raycast so the camera and sight lines pass through.
+            elephant.gameObject.layer = 2;
+            var body = elephant.gameObject.AddComponent<BoxCollider>();
+            body.center = P(0, 1.5f, 0);
+            body.size = P(1.7f, 3f, 3.2f);
+            elephant.rotation = Quaternion.LookRotation(ride.path[0].position - position);
+            saddle.position = position + P(1.35f, 1.3f, 0f);
+            return saddle;
         }
 
         private Light AlarmLamp(string name, Transform root, Vector3 point)
