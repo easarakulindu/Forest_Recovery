@@ -63,6 +63,10 @@ namespace ForestRecovery.Tests
             Assert.That(mission.ranger.IsCrouching && operation.Concealed, Is.True);
             Assert.That(operation.gates.Length, Is.EqualTo(1));
             Assert.That(operation.gates[0].barrier.activeSelf, Is.True);
+            foreach (var worker in mission.workers)
+                if (worker.waypoints != null && worker.waypoints.Length > 1)
+                    Assert.That(Vector3.Distance(worker.waypoints[0].position, worker.waypoints[1].position),
+                        Is.GreaterThan(3f), $"{worker.name} only paces on the spot.");
             yield return null;
         }
 
@@ -275,6 +279,95 @@ namespace ForestRecovery.Tests
             Keys();
             Assert.That(mission.Detected, Is.False, $"Caught at {mission.ranger.transform.position}.");
             Assert.That(operation.Escaped, Is.True, $"Stuck at {mission.ranger.transform.position}.");
+        }
+
+        // However the ranger gets across (ledge, vine tree or walking on), the yard objectives must open.
+        [UnityTest]
+        public IEnumerator AnyWayAcrossTheGorgeOpensTheYardObjectives()
+        {
+            foreach (var worker in mission.workers) worker.viewDistance = .05f;
+            var next = typeof(WorksiteOperation).GetField("next",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            foreach (var arrival in new[] { mission.shimmy.ledges[0].endExit.position,
+                         mission.climber.trees[2].foot.position, new Vector3(54f, .1f, 0f) })
+            {
+                next.SetValue(operation, 3);
+                Place(arrival);
+                yield return Frames(3);
+                Assert.That(operation.Current.action, Is.EqualTo(Action.Carry), $"Arriving at {arrival}");
+            }
+        }
+
+        // Watches the camp guards patrol, then searches for a crouched route through the camp that no one
+        // ever sees: in from the squeeze, both documents, the meeting, and long enough there to record it.
+        [UnityTest]
+        public IEnumerator LeadersCampCanBeSneakedWithoutBeingSeen()
+        {
+            mission.enabled = false;
+            var ranger = mission.ranger;
+            ranger.enabled = false;
+            ranger.ResetAt(new Vector3(-10f, .09f, 70f), Quaternion.identity, true);
+            ranger.GetComponent<CharacterController>().enabled = false;
+            var camp = System.Array.FindAll(mission.workers, w => w.transform.position.x < -10f && w.transform.position.z > 40f);
+            var canSee = typeof(LoggingWorker).GetMethod("CanSee",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+            const float cell = 1f, minX = -53f, minZ = 49f;
+            const int width = 45, depth = 27;
+            Vector3 At(int i) => new(minX + i % width * cell, .09f, minZ + i / width * cell);
+            int Index(float x, float z) => Mathf.RoundToInt((x - minX) / cell) + Mathf.RoundToInt((z - minZ) / cell) * width;
+            var open = new bool[width * depth];
+            var bush = new bool[width * depth];
+            for (int i = 0; i < open.Length; i++)
+            {
+                open[i] = !Physics.CheckCapsule(At(i) + Vector3.up * .45f, At(i) + Vector3.up * .7f, .25f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                foreach (var cover in operation.bushes) bush[i] |= cover.bounds.Contains(At(i) + Vector3.up * .4f);
+            }
+
+            // Goals in order, with how long the ranger must stay unseen at each.
+            var goals = new[] { (Index(-44f, 67f), 1), (Index(-29f, 67f), 1), (Index(-44f, 52f), 9) };
+            var reach = new System.Collections.Generic.HashSet<int> { Index(-10f, 70f) };
+            int goal = 0, held = 0;
+            var holding = new bool[width * depth];
+            // Each step is half a second: one metre at crouching pace.
+            for (int step = 0; step < 600 && goal < goals.Length; step++)
+            {
+                for (int f = 0; f < 30; f++)
+                {
+                    ranger.transform.position = new Vector3(100f, 0f, 100f);
+                    foreach (var worker in camp) worker.Tick(ranger, 1f / 60f, true);
+                    yield return null;
+                }
+                var next = new System.Collections.Generic.HashSet<int>();
+                foreach (int from in reach)
+                    foreach (int move in new[] { 0, 1, -1, width, -width })
+                    {
+                        int to = from + move;
+                        if (to < 0 || to >= open.Length || !open[to] || Mathf.Abs(to % width - from % width) > 1) continue;
+                        next.Add(to);
+                    }
+                next.RemoveWhere(i =>
+                {
+                    ranger.transform.position = At(i);
+                    foreach (var worker in camp)
+                    {
+                        if (Vector3.Distance(worker.transform.position, At(i)) < 1f) return true;
+                        if (!bush[i] && (bool)canSee.Invoke(worker, new object[] { ranger })) return true;
+                    }
+                    return false;
+                });
+                reach = next;
+                Assert.That(reach, Is.Not.Empty, $"Every route was seen on the way to goal {goal + 1}.");
+                var (target, need) = goals[goal];
+                held = reach.Contains(target) ? held + 1 : 0;
+                if (held < need) continue;
+                Debug.Log($"Camp goal {goal + 1} reachable unseen after {step * .5f:0.0}s.");
+                goal++;
+                held = 0;
+                reach = new System.Collections.Generic.HashSet<int> { target };
+            }
+            Assert.That(goal, Is.EqualTo(goals.Length), "No unseen route to goal " + (goal + 1));
         }
 
         private IEnumerator SkipToEscape()

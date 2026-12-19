@@ -168,7 +168,10 @@ namespace ForestRecovery.Editor
             mission.animal = AddBird(cutline, new[]
             {
                 P(-4f, 1.8f, -60f), P(26f, 1.8f, 18f), P(70f, 1.8f, -16f), P(28f, 1.8f, 116f), P(-25f, 1.8f, 72f),
+                P(75f, 1.8f, 28f), P(52f, 1.8f, 96f), P(-36.5f, 1.8f, 72f), P(-24f, 1.8f, 57f), P(-50f, 1.8f, 63f),
+                P(-35f, 1.8f, 50f),
             });
+            LengthenPatrols();
             mission.workers = personnel.ToArray();
             // The dozen nearest the meeting tent give chase.
             operation.pursuers = personnel.OrderBy(w => Vector3.Distance(w.transform.position, campTasks.retry.position))
@@ -462,7 +465,8 @@ namespace ForestRecovery.Editor
 
             for (int i = 0; i < 4; i++)
             {
-                Vector3 p = P(-2f + i * 3.4f, 0, -55f + (i % 2) * 5f);
+                // The third one stands clear of the log stack it used to be stuck in.
+                Vector3 p = P(-2f + i * 3.4f, 0, i == 2 ? -58f : -55f + (i % 2) * 5f);
                 Person("Felling worker " + (i + 1), root, p, false, 40f + i * 80f, i % 2 == 0);
             }
             Person("Trail worker", root, P(11f, 0, -18f), false, 10f, true, 6f);
@@ -775,18 +779,19 @@ namespace ForestRecovery.Editor
             var retry = Node("Escape checkpoint outside the meeting", root, P(-44f, .09f, 51f));
             retry.rotation = Quaternion.Euler(0, 200, 0);
 
-            foreach (var p in new[] { P(-22f, 0, 72f), P(-36.5f, 0, 74f), P(-36.5f, 0, 50.5f), P(-51f, 0, 62f), P(-21f, 0, 52f) })
+            foreach (var p in new[] { P(-22f, 0, 72f), P(-36.5f, 0, 74f), P(-36.5f, 0, 50.5f), P(-51f, 0, 62f), P(-21f, 0, 52f),
+                         P(-39.5f, 0, 63.5f), P(-33f, 0, 63.5f), P(-29f, 0, 61f), P(-44f, 0, 51f) })
                 bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
             Lamp("Camp floodlight", root, P(-36.5f, 3.5f, 62f));
 
             Person("Site manager", root, P(-44.7f, 0, 58.6f), false, 5f, false, 3.7f);
             Person("Dispatch lead", root, P(-43.3f, 0, 58.6f), false, 352f, false, 3.7f);
-            Person("Camp clerk", root, P(-29f, 0, 71f), false, 180f, false, 3.5f);
+            Person("Camp clerk", root, P(-31.3f, 0, 71f), false, 270f, false, 3.5f);
             Person("Leaders' guard 1", root, P(-21f, 0, 60f), true, 270f, true, 0f, P(-21f, 0, 70f));
             Person("Leaders' guard 2", root, P(-36.5f, 0, 66f), true, 0f, true, 0f, P(-36.5f, 0, 54f));
             Person("Leaders' guard 3", root, P(-50f, 0, 72f), true, 90f, true, 0f, P(-50f, 0, 52f));
-            Person("Leaders' guard 4", root, P(-29f, 0, 63.5f), true, 180f, false);
-            Person("Leaders' guard 5", root, P(-44f, 0, 63f), true, 90f, true, 0f, P(-33f, 0, 63f));
+            Person("Leaders' guard 4", root, P(-23f, 0, 50f), true, 90f, false);
+            Person("Leaders' guard 5", root, P(-23f, 0, 73f), true, 180f, true, 0f, P(-23f, 0, 62f));
             Person("Leaders' guard 6", root, P(-32f, 0, 51f), true, 270f, true, 0f, P(-48f, 0, 49.5f));
             return (permits, ledger, meeting, retry, 10);
         }
@@ -954,6 +959,52 @@ namespace ForestRecovery.Editor
             worker.walkSpeed = guard ? 1.96f : 1.38f;
             personnel.Add(worker);
             return worker;
+        }
+
+        // Short default patrols look like pacing on the spot and leave no gap to sneak through. Stretch
+        // each one along its own line as far as the ground stays open, and let everyone pause at the ends.
+        private void LengthenPatrols()
+        {
+            Physics.SyncTransforms();
+            foreach (var worker in personnel)
+            {
+                worker.pauseSeconds = 4f;
+                if (worker.waypoints == null || worker.waypoints.Length < 2) continue;
+                Transform far = worker.waypoints[0];
+                Vector3 start = worker.transform.position;
+                Vector3 line = far.position - start;
+                line.y = 0f;
+                if (line.magnitude > 2f) continue;
+                // Try the authored direction first, then turn until there is room for a proper walk.
+                Vector3 best = line.normalized;
+                float length = 0f;
+                foreach (float turn in new[] { 0f, 180f, 90f, -90f, 45f, -45f, 135f, -135f })
+                {
+                    Vector3 direction = Quaternion.Euler(0f, turn, 0f) * line.normalized;
+                    float open = OpenGround(start, direction);
+                    if (open > length + .4f)
+                    {
+                        best = direction;
+                        length = open;
+                    }
+                }
+                far.position = new Vector3(start.x, far.position.y, start.z) + best * length;
+            }
+        }
+
+        // How far a worker can walk from here in a straight line, up to 7 m.
+        private static float OpenGround(Vector3 start, Vector3 direction)
+        {
+            float length = 0f;
+            for (float reach = 1f; reach <= 7f; reach += .5f)
+            {
+                Vector3 end = start + direction * reach;
+                if (RouteDistance(end.x, end.z) > -.5f || Mathf.Abs(end.x - RavineX) < RavineHalfWidth + 1f ||
+                    Physics.CheckCapsule(start + direction * .5f + Vector3.up * .6f, end + Vector3.up * .6f, .35f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) break;
+                length = reach;
+            }
+            return length;
         }
 
         private AnimalDistraction AddBird(Transform root, Vector3[] lures)

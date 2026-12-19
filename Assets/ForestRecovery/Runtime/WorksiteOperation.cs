@@ -191,7 +191,7 @@ namespace ForestRecovery
             if (task.action == ActionKind.Reach)
             {
                 // Section transitions complete on arrival; no key press.
-                if (Reachable(task.target, 3f)) CompleteTask(task, task.checkpoint);
+                if (Reachable(task.target, 3f) || AcrossGorge(task.target)) CompleteTask(task, task.checkpoint);
                 return;
             }
             if (keyboard == null) return;
@@ -242,6 +242,18 @@ namespace ForestRecovery
             }
             if (Reachable(task.target)) CompleteTask(task, task.checkpoint);
             else if (Reachable(task.alternateTarget)) CompleteTask(task, task.alternateCheckpoint);
+        }
+
+        // The gorge can be crossed several ways, so anywhere beyond the far rim counts as arriving.
+        private bool AcrossGorge(Transform target)
+        {
+            var shimmy = mission.shimmy;
+            if (shimmy == null || shimmy.IsHanging || shimmy.ledges.Length == 0) return false;
+            var ledge = shimmy.ledges[0];
+            Vector3 across = (ledge.end.position - ledge.start.position).normalized;
+            Vector3 rim = ledge.endExit.position - across;
+            return Vector3.Dot(target.position - rim, across) > 0f &&
+                Vector3.Dot(mission.ranger.transform.position - rim, across) > 0f;
         }
 
         private IEnumerator RideOut(Task task, ElephantRide companion)

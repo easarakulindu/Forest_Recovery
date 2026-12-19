@@ -12,6 +12,7 @@ namespace ForestRecovery
         [Min(0.1f)] public float walkSpeed = 2.25f;
         [Min(0.1f)] public float viewDistance = 10f;
         [Range(1f, 180f)] public float viewAngle = 95f;
+        [Min(0f)] public float pauseSeconds = .55f;
         [Min(0.1f)] public float detectionSeconds = 1.25f;
         [SerializeField] private Renderer statusLamp;
 
@@ -224,14 +225,15 @@ namespace ForestRecovery
             if (waiting > 0f)
             {
                 waiting -= seconds;
-                Face(waypoints[nextWaypoint].position, 120f * seconds);
+                // Keep looking ahead for most of the pause, then turn: the window to slip past behind.
+                if (waiting < 1.5f) Face(waypoints[nextWaypoint].position, 120f * seconds);
                 return;
             }
             Transform destination = waypoints[nextWaypoint];
             if (!MoveTo(destination.position, walkSpeed, seconds) && stateTime < 12f) return;
             nextWaypoint = (nextWaypoint + 1) % waypoints.Length;
             ChangeState(WorkerState.Patrol);
-            waiting = 0.55f;
+            waiting = pauseSeconds;
         }
 
         private bool MoveTo(Vector3 destination, float speed, float seconds)
