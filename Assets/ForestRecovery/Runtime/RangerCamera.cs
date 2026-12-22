@@ -16,6 +16,13 @@ namespace ForestRecovery
         private const float MouseSensitivity = 0.15f;
         private const float KeyboardOrbitSpeed = 100f;
 
+        // First person for aiming: the camera sits at the ranger's eyes and the body is hidden.
+        public bool firstPerson;
+        private bool wasFirstPerson;
+        private float thirdPersonPitch;
+        private Renderer[] bodyRenderers;
+        private UnityEngine.Rendering.ShadowCastingMode[] bodyShadows;
+
         private Vector3 smoothedFocus;
         private bool initialized;
         private bool lookSuppressed;
@@ -46,7 +53,15 @@ namespace ForestRecovery
                     (keyboard.upArrowKey.isPressed ? 1 : 0)) * orbitStep;
             }
 
+            if (firstPerson != wasFirstPerson) SwitchView();
             pitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
+            if (firstPerson && ranger != null)
+            {
+                transform.SetPositionAndRotation(ranger.EyePosition + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * .15f,
+                    Quaternion.Euler(pitch, yaw, 0f));
+                smoothedFocus = target.position + Vector3.up * 1.25f;
+                return;
+            }
             float focusHeight = ranger != null && ranger.IsCrouching ? 0.8f : 1.25f;
             Vector3 focus = target.position + Vector3.up * focusHeight;
             smoothedFocus = initialized ? Vector3.Lerp(smoothedFocus, focus, 1 - Mathf.Exp(-14 * Time.deltaTime)) : focus;
@@ -61,10 +76,31 @@ namespace ForestRecovery
             transform.SetPositionAndRotation(smoothedFocus + backward * length, rotation);
         }
 
+        private void SwitchView()
+        {
+            wasFirstPerson = firstPerson;
+            if (bodyRenderers == null && ranger != null)
+            {
+                bodyRenderers = ranger.GetComponentsInChildren<Renderer>();
+                bodyShadows = System.Array.ConvertAll(bodyRenderers, r => r.shadowCastingMode);
+            }
+            if (firstPerson)
+            {
+                thirdPersonPitch = pitch;
+                pitch = 4f;
+            }
+            else pitch = thirdPersonPitch;
+            if (bodyRenderers == null) return;
+            for (int i = 0; i < bodyRenderers.Length; i++)
+                if (bodyRenderers[i] != null)
+                    bodyRenderers[i].shadowCastingMode = firstPerson ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : bodyShadows[i];
+        }
+
         public void SnapTo(float heading)
         {
             yaw = heading;
             pitch = 32f;
+            thirdPersonPitch = 32f;
             initialized = false;
         }
 

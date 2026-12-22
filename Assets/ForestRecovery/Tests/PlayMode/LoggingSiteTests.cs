@@ -58,7 +58,7 @@ namespace ForestRecovery.Tests
         [UnityTest]
         public IEnumerator StartsHiddenWithFourPhasesAndClosedEscape()
         {
-            Assert.That(mission.workers.Length, Is.EqualTo(46));
+            Assert.That(mission.workers.Length, Is.EqualTo(51));
             Assert.That(operation.tasks.Length, Is.EqualTo(13));
             Assert.That(mission.ranger.IsCrouching && operation.Concealed, Is.True);
             Assert.That(operation.gates.Length, Is.EqualTo(1));
@@ -312,8 +312,8 @@ namespace ForestRecovery.Tests
             var canSee = typeof(LoggingWorker).GetMethod("CanSee",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
-            const float cell = 1f, minX = -53f, minZ = 49f;
-            const int width = 45, depth = 27;
+            const float cell = 1f, minX = -80f, minZ = 49f;
+            const int width = 62, depth = 44;
             Vector3 At(int i) => new(minX + i % width * cell, .09f, minZ + i / width * cell);
             int Index(float x, float z) => Mathf.RoundToInt((x - minX) / cell) + Mathf.RoundToInt((z - minZ) / cell) * width;
             var open = new bool[width * depth];
@@ -368,6 +368,63 @@ namespace ForestRecovery.Tests
                 reach = new System.Collections.Generic.HashSet<int> { target };
             }
             Assert.That(goal, Is.EqualTo(goals.Length), "No unseen route to goal " + (goal + 1));
+        }
+
+        [UnityTest]
+        public IEnumerator NoWorkerStartsInsideAnObject()
+        {
+            Physics.SyncTransforms();
+            var hits = new Collider[16];
+            foreach (var worker in mission.workers)
+            {
+                Vector3 p = worker.transform.position;
+                int count = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * .5f, p + Vector3.up * 1.5f, .3f, hits,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                    if (hits[i].GetComponentInParent<LoggingWorker>() == null && hits[i] is not TerrainCollider)
+                        Assert.Fail($"{worker.name} starts inside {hits[i].name} at {p}.");
+                Assert.That(p.y, Is.LessThan(.35f), $"{worker.name} is standing on something at {p}.");
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator BirdDropsInFromTheSkyHoversCallsThenLeavesAndRests()
+        {
+            var bird = mission.animal;
+            Assert.That(bird.freeAim, Is.True);
+            Vector3 spot = mission.ranger.transform.position + new Vector3(8f, 1.6f, 6f);
+            int calls = 0;
+            bird.CalledAtLure += _ => calls++;
+            Assert.That(bird.SendTo(spot, mission.ranger.transform.position), Is.True);
+            Assert.That(bird.bird.position.y, Is.GreaterThan(spot.y + 20f), "It starts high in the sky.");
+            Assert.That(bird.SendTo(spot, mission.ranger.transform.position), Is.False, "Only one bird out at a time.");
+            for (int i = 0; i < 600 && !bird.Calling; i++) yield return null;
+            Assert.That(bird.Calling, Is.True);
+            Assert.That(Vector3.Distance(bird.bird.position, spot), Is.LessThan(.3f), "It hovers over the spot.");
+            for (int i = 0; i < 900 && bird.Busy; i++) yield return null;
+            Assert.That(bird.Busy, Is.False);
+            Assert.That(calls, Is.InRange(4, 6), "It calls several times while it is there.");
+            Assert.That(bird.Cooldown, Is.GreaterThan(10f));
+            Assert.That(bird.SendTo(spot, mission.ranger.transform.position), Is.False, "It has to rest first.");
+            for (int i = 0; i < 1000 && bird.Cooldown > 0f; i++) yield return null;
+            Assert.That(bird.SendTo(spot, mission.ranger.transform.position), Is.True, "Ready again after the cooldown.");
+        }
+
+        [UnityTest]
+        public IEnumerator AimingAtTheGroundGivesASpotAheadAndTooFarGivesNothing()
+        {
+            mission.followCamera.enabled = false;
+            Place(new Vector3(2f, .09f, -52f));
+            yield return Frames(3);
+            var camera = mission.missionCamera.transform;
+            camera.SetPositionAndRotation(mission.ranger.EyePosition, Quaternion.Euler(20f, 0f, 0f));
+            Assert.That(mission.animal.TryAim(mission.missionCamera, mission.ranger.transform, out Vector3 spot), Is.True);
+            float ahead = Vector3.ProjectOnPlane(spot - mission.ranger.transform.position, Vector3.up).magnitude;
+            Assert.That(ahead, Is.InRange(2f, 15f));
+            Assert.That(spot.y, Is.GreaterThan(2f), "The bird hovers above the spot.");
+            camera.rotation = Quaternion.Euler(-30f, 0f, 0f);
+            Assert.That(mission.animal.TryAim(mission.missionCamera, mission.ranger.transform, out _), Is.False, "Aimed at the sky.");
         }
 
         private IEnumerator SkipToEscape()

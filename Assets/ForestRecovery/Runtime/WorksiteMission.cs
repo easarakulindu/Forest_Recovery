@@ -69,7 +69,13 @@ namespace ForestRecovery
                 RetryCheckpoint();
                 return;
             }
-            if (Detected || Objective == WorksiteObjective.Complete) return;
+            if (Detected || Objective == WorksiteObjective.Complete)
+            {
+                followCamera.firstPerson = false;
+                ClearBushesFromView(false);
+                if (animal != null && animal.freeAim) animal.ShowAim(null, Vector3.up, false);
+                return;
+            }
             if (ranger.transform.position.y < fallLimit)
             {
                 RetryCheckpoint();
@@ -78,6 +84,7 @@ namespace ForestRecovery
             }
 
             if (operation != null) operation.UpdateCover();
+            UpdateAim();
             UpdateWorkers();
             if (Detected) return;
 
@@ -154,12 +161,68 @@ namespace ForestRecovery
             position.y = 0f;
             foreach (LoggingWorker worker in workers)
                 if (worker != null) worker.Hear(position, 14f, WorkerSignal.Animal);
-            feedback = "The bird called from the lure. Move while the workers investigate.";
+            feedback = "The bird is calling. Move while the workers investigate.";
+        }
+
+        private bool Aiming => Mouse.current != null && Mouse.current.rightButton.isPressed;
+
+        private readonly System.Collections.Generic.List<Renderer> hiddenFoliage = new();
+
+        // Aiming from inside a bush puts the camera in the leaves. Hide that bush while aiming (its shadow stays).
+        private void ClearBushesFromView(bool aim)
+        {
+            foreach (Renderer leaf in hiddenFoliage)
+                if (leaf != null) leaf.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            hiddenFoliage.Clear();
+            if (!aim || operation == null || operation.bushes == null) return;
+            Vector3 eye = missionCamera.transform.position;
+            foreach (BoxCollider bush in operation.bushes)
+            {
+                if (bush == null) continue;
+                Bounds near = bush.bounds;
+                near.Expand(.5f);
+                if (!near.Contains(eye)) continue;
+                foreach (Renderer leaf in bush.GetComponentsInChildren<Renderer>())
+                {
+                    leaf.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                    hiddenFoliage.Add(leaf);
+                }
+            }
+        }
+
+        // Holding the right mouse button with the bird ready switches to a first-person view with a ring on
+        // the ground where the bird would hover.
+        private void UpdateAim()
+        {
+            bool aim = animal != null && animal.freeAim && Aiming && !animal.Busy && animal.Cooldown <= 0f
+                && !Detected && Objective != WorksiteObjective.Complete && !ranger.IsClimbing
+                && !(swing != null && swing.IsSwinging) && !(shimmy != null && shimmy.IsHanging)
+                && !(operation != null && (operation.ChaseActive || operation.Riding));
+            followCamera.firstPerson = aim;
+            ClearBushesFromView(aim);
+            if (aim && animal.TryAim(missionCamera, ranger.transform, out _, out Vector3 ground, out Vector3 normal))
+                animal.ShowAim(ground, normal, true);
+            else animal.ShowAim(null, Vector3.up, false);
         }
 
         private void CommandAnimal()
         {
             if (animal == null) return;
+            if (animal.freeAim)
+            {
+                if (operation != null && (operation.ChaseActive || operation.Riding)) return;
+                if (animal.Busy) feedback = "The bird is already out there.";
+                else if (animal.Cooldown > 0f) feedback = $"The bird needs {Mathf.CeilToInt(animal.Cooldown)}s to rest.";
+                else if (!Aiming) feedback = "Hold the right mouse button to aim, then press Q.";
+                else if (!animal.TryAim(missionCamera, ranger.transform, out Vector3 spot))
+                    feedback = "Too far, or nothing there. Aim closer.";
+                else if (animal.SendTo(spot, ranger.transform.position))
+                {
+                    DistractionsUsed++;
+                    feedback = "Bird sent. It will call from that spot.";
+                }
+                return;
+            }
             Transform lure = animal.AimAt(missionCamera, ranger.transform.position, 25f);
             if (animal.Busy || animal.Cooldown > 0f)
                 feedback = "Give the bird a moment before sending another signal.";
@@ -375,11 +438,22 @@ namespace ForestRecovery
                 : ranger.allowSprint ? "WASD move  /  SHIFT sprint" : "WASD move  /  CTRL crouch/stand  /  SPACE jump";
             GUI.Label(new Rect(w - 288, 25, 266, 22), movementHelp, bodyStyle);
             GUI.Label(new Rect(w - 288, 50, 266, 22), "RMB or arrows look  /  C climb or descend", bodyStyle);
-            GUI.Label(new Rect(w - 288, 75, 266, 22), "E interact  /  F photo  /  Q send bird", bodyStyle);
+            GUI.Label(new Rect(w - 288, 75, 266, 22), animal != null && animal.freeAim
+                ? "E interact  /  F photo  /  hold RMB + Q bird" : "E interact  /  F photo  /  Q send bird", bodyStyle);
             GUI.Label(new Rect(w - 288, 100, 266, 22), "R retry  /  T restart mission", bodyStyle);
-            if (animal != null)
-                GUI.Label(new Rect(w - 288, 125, 266, 22), animal.Busy ? "BIRD IN FLIGHT"
+            bool birdAway = animal != null && animal.freeAim && operation != null && (operation.ChaseActive || operation.Riding);
+            if (animal != null && !birdAway)
+                GUI.Label(new Rect(w - 288, 125, 266, 22), animal.Busy ? (animal.freeAim ? "BIRD OUT" : "BIRD IN FLIGHT")
                     : animal.Cooldown > 0f ? $"BIRD READY IN {Mathf.CeilToInt(animal.Cooldown)}s" : "BIRD READY", bodyStyle);
+            if (animal != null && animal.freeAim && !birdAway && followCamera.firstPerson && !Detected && Objective != WorksiteObjective.Complete)
+            {
+                // Right mouse held: a crosshair, and a marker on the spot the bird would fly to.
+                DrawRect(new Rect(w * .5f - 9f, h * .5f - 1f, 18f, 2f), Color.white);
+                DrawRect(new Rect(w * .5f - 1f, h * .5f - 9f, 2f, 18f), Color.white);
+                if (!animal.Busy && animal.Cooldown <= 0f)
+                    GUI.Label(new Rect(w * .5f - 100f, h * .5f + 16f, 200f, 22f),
+                        animal.TryAim(missionCamera, ranger.transform, out _) ? "Q  SEND BIRD" : "OUT OF RANGE", markerStyle);
+            }
 
             if (EvidencePhoto != null)
             {
@@ -422,7 +496,7 @@ namespace ForestRecovery
                     if (tree != null)
                         Marker(ranger.EyePosition + ranger.transform.forward, climber.IsOnPerch(tree) ? "GRAB BARK TO DESCEND  [C]" : "GRAB BARK  [C]", scale, w, h);
                 }
-                if (animal != null && !animal.Busy && animal.Cooldown <= 0f)
+                if (animal != null && !animal.freeAim && !animal.Busy && animal.Cooldown <= 0f)
                 {
                     Transform aimed = animal.AimAt(missionCamera, ranger.transform.position, 25f);
                     foreach (Transform lure in animal.lures)

@@ -55,7 +55,7 @@ namespace ForestRecovery.Editor
             new(-46f, -106f, 13f), new(2f, -52f, 12f), new(19f, 10f, 13f), new(64f, -6f, 15f),
             new(40f, 108f, 15f), new(-71f, -35f, 10f),
         };
-        private static readonly Rect Compound = Rect.MinMaxRect(-53f, 49f, -19f, 75f);
+        private static readonly Rect Compound = Rect.MinMaxRect(-78f, 49f, -19f, 92f);
 
         private readonly List<LoggingWorker> personnel = new();
         private readonly List<Gate> gates = new();
@@ -165,12 +165,8 @@ namespace ForestRecovery.Editor
             var campTasks = BuildCamp(camp, operation);
             var companion = BuildEscape(escape, operation, campTasks.recordIndex);
 
-            mission.animal = AddBird(cutline, new[]
-            {
-                P(-4f, 1.8f, -60f), P(26f, 1.8f, 18f), P(70f, 1.8f, -16f), P(28f, 1.8f, 116f), P(-25f, 1.8f, 72f),
-                P(75f, 1.8f, 28f), P(52f, 1.8f, 96f), P(-36.5f, 1.8f, 72f), P(-24f, 1.8f, 57f), P(-50f, 1.8f, 63f),
-                P(-35f, 1.8f, 50f),
-            });
+            mission.animal = AddBird(cutline);
+            ClearWorkersOfObjects();
             LengthenPatrols();
             mission.workers = personnel.ToArray();
             // The dozen nearest the meeting tent give chase.
@@ -704,7 +700,7 @@ namespace ForestRecovery.Editor
             Box("Key desk", root, P(47f, .44f, 100.6f), P(1.6f, .88f, .83f), timber);
             var keys = Pin("Ring of transport keys", root, P(47f, 1.02f, 100.3f), amber);
             foreach (var p in new[] { P(29f, 0, 102f), P(34f, 0, 119f), P(44f, 0, 120f) })
-                Box("Crew dome tent", root, p + Vector3.up * .9f, P(3f, 1.8f, 3f), canvas);
+                Prism("Crew A-frame tent", root, p, 3f, 1.9f, 3.6f, canvas);
             foreach (var p in new[] { P(36f, 0, 96f), P(52f, 0, 108f), P(27f, 0, 109f), P(21f, 0, 96f) })
                 bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
             Person("Camp guard 1", root, P(44f, 0, 95f), true, 270f, true, 0f, P(30f, 0, 98f));
@@ -714,6 +710,37 @@ namespace ForestRecovery.Editor
             var keysCheckpoint = Node("Checkpoint past the campsite", root, P(18f, .09f, 94f));
             keysCheckpoint.rotation = Quaternion.Euler(0, 230, 0);
             return (heavy, jam, jamCheckpoint, keys, keysCheckpoint, belt);
+        }
+
+        // A tent with a triangular cross-section: ridge along z, closed ends.
+        private static GameObject Prism(string name, Transform root, Vector3 floor, float width, float height, float length, Material material)
+        {
+            float w = width / 2f, l = length / 2f;
+            var vertices = new[]
+            {
+                new Vector3(-w, 0, -l), new Vector3(w, 0, -l), new Vector3(0, height, -l),
+                new Vector3(-w, 0, l), new Vector3(w, 0, l), new Vector3(0, height, l),
+            };
+            var triangles = new[]
+            {
+                0, 2, 1, 3, 4, 5,            // front and back
+                0, 3, 5, 0, 5, 2,            // left roof
+                1, 2, 5, 1, 5, 4,            // right roof
+                0, 1, 4, 0, 4, 3,            // floor
+            };
+            var mesh = new Mesh { name = name };
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            var tent = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer), typeof(BoxCollider));
+            tent.transform.SetParent(root, false);
+            tent.transform.position = floor;
+            tent.GetComponent<MeshFilter>().sharedMesh = mesh;
+            tent.GetComponent<MeshRenderer>().sharedMaterial = material;
+            var box = tent.GetComponent<BoxCollider>();
+            box.center = new Vector3(0, height / 2f, 0);
+            box.size = new Vector3(width, height, length);
+            return tent;
         }
 
         private void Shelter(string name, string title, Transform parent, Vector3 p)
@@ -793,7 +820,44 @@ namespace ForestRecovery.Editor
             Person("Leaders' guard 4", root, P(-23f, 0, 50f), true, 90f, false);
             Person("Leaders' guard 5", root, P(-23f, 0, 73f), true, 180f, true, 0f, P(-23f, 0, 62f));
             Person("Leaders' guard 6", root, P(-32f, 0, 51f), true, 270f, true, 0f, P(-48f, 0, 49.5f));
+            BuildCampExtension(root);
             return (permits, ledger, meeting, retry, 10);
+        }
+
+        // The camp runs west and north past the four office tents: staff quarters, a truck park, a log
+        // stack and crates for cover, with more guards walking the lanes between them.
+        private void BuildCampExtension(Transform root)
+        {
+            Tent(root, "E. Staff quarters", "STAFF QUARTERS", -70f, 58f);
+            Tent(root, "F. Staff mess", "STAFF MESS", -70f, 72f);
+            Tent(root, "G. Survey office", "SURVEY OFFICE", -70f, 86f);
+            foreach (float x in new[] { -38f, -31f })
+            {
+                Box("Logging truck bed", root, P(x, 1f, 81.5f), P(2.6f, 1.2f, 6.5f), iron);
+                Box("Logging truck cab", root, P(x, 1.5f, 86.3f), P(2.5f, 2.2f, 2.2f), shade);
+                Box("Truck load of logs", root, P(x, 1.9f, 81.5f), P(2.2f, .7f, 6f), timber, false);
+            }
+            for (int row = 0; row < 3; row++)
+                for (int i = 0; i < 3 - row / 2; i++)
+                {
+                    var log = Shape("Stacked log", PrimitiveType.Cylinder, P(-60f, .38f + row * .72f, 86.8f + i * .74f - row * .37f),
+                        P(.72f, 3.2f, .72f), timber, root);
+                    log.transform.rotation = Quaternion.Euler(0, 0, 90);
+                }
+            Box("Generator", root, P(-52f, .6f, 80f), P(2f, 1.2f, 1.2f), iron);
+            foreach (var (x, z, yaw) in new[] { (-58f, 70f, 8f), (-55f, 76f, 100f), (-52f, 62f, 20f), (-36f, 77f, 0f),
+                         (-24f, 84f, 90f), (-65f, 52f, 0f), (-46f, 82f, 70f) })
+                Box("Crate stack (cover)", root, P(x, .7f, z), P(3.2f, 1.4f, 1.1f), timber).transform.rotation = Quaternion.Euler(0, yaw, 0);
+            foreach (var p in new[] { P(-75f, 0, 66f), P(-75f, 0, 79f), P(-62f, 0, 60f), P(-56f, 0, 84f), P(-48f, 0, 89f),
+                         P(-26f, 0, 90f), P(-22f, 0, 80f), P(-62f, 0, 71f), P(-34f, 0, 89f) })
+                bushes.Add(MissionOneBuilder.Bush(p, foliage, root));
+            Lamp("Quarters floodlight", root, P(-62f, 3.5f, 66f));
+            Lamp("Truck park floodlight", root, P(-40f, 3.5f, 88f));
+            Person("Leaders' guard 7", root, P(-60f, 0, 55f), true, 0f, true, 0f, P(-60f, 0, 80f));
+            Person("Leaders' guard 8", root, P(-76f, 0, 65f), true, 90f, true, 0f, P(-57f, 0, 65f));
+            Person("Leaders' guard 9", root, P(-52f, 0, 90f), true, 90f, true, 0f, P(-28f, 0, 90f));
+            Person("Leaders' guard 10", root, P(-64f, 0, 90f), true, 150f, false);
+            Person("Camp cook", root, P(-62f, 0, 76f), false, 180f, false, 3.5f);
         }
 
         private Transform Tent(Transform parent, string name, string sign, float x, float z)
@@ -961,6 +1025,38 @@ namespace ForestRecovery.Editor
             return worker;
         }
 
+        // Nobody starts inside a log stack, crate or tent: move anyone overlapping an object to the nearest free spot.
+        private void ClearWorkersOfObjects()
+        {
+            Physics.SyncTransforms();
+            var hits = new Collider[16];
+            foreach (var worker in personnel)
+            {
+                Vector3 home = worker.transform.position;
+                for (float radius = 0f; radius <= 6f; radius += .5f)
+                for (int step = 0; step < (radius == 0f ? 1 : 12); step++)
+                {
+                    Vector3 spot = home + Quaternion.Euler(0, step * 30f, 0) * Vector3.forward * radius;
+                    int count = Physics.OverlapCapsuleNonAlloc(spot + Vector3.up * .4f, spot + Vector3.up * 1.5f, .4f, hits,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    bool blocked = false;
+                    for (int i = 0; i < count; i++)
+                        if (hits[i].GetComponentInParent<LoggingWorker>() == null && hits[i] is not TerrainCollider) blocked = true;
+                    if (blocked) continue;
+                    if (radius > 0f)
+                    {
+                        Vector3 move = spot - home;
+                        worker.transform.position += move;
+                        if (worker.waypoints != null)
+                            foreach (var waypoint in worker.waypoints) waypoint.position += move;
+                        Physics.SyncTransforms();
+                    }
+                    goto placed;
+                }
+                placed:;
+            }
+        }
+
         // Short default patrols look like pacing on the spot and leave no gap to sneak through. Stretch
         // each one along its own line as far as the ground stays open, and let everyone pause at the ends.
         private void LengthenPatrols()
@@ -1007,22 +1103,27 @@ namespace ForestRecovery.Editor
             return length;
         }
 
-        private AnimalDistraction AddBird(Transform root, Vector3[] lures)
+        // The bird has no fixed lures: the ranger aims anywhere and it drops in from the sky.
+        private AnimalDistraction AddBird(Transform root)
         {
             var feathers = Material("Ranger boots", new Color(0.13f, 0.20f, 0.19f));
             var gold = Material("Seed gold", new Color(1f, 0.76f, 0.19f));
             var animal = new GameObject("Bird companion / distraction").AddComponent<AnimalDistraction>();
+            animal.freeAim = true;
+            animal.cooldownSeconds = 14f;
             animal.roost = Node("Bird roost", root, P(-44f, 2.8f, -104f));
             animal.bird = Node("Bird", root, animal.roost.position);
-            Shape("Bird body", PrimitiveType.Sphere, animal.bird.position, P(.37f, .28f, .62f), feathers, animal.bird, false);
-            Shape("Bird wings", PrimitiveType.Cube, animal.bird.position, P(1.04f, .07f, .31f), feathers, animal.bird, false);
-            Shape("Bird bill", PrimitiveType.Sphere, animal.bird.position + P(0, .06f, .33f), P(.16f, .12f, .25f), gold, animal.bird, false);
-            animal.lures = lures.Select((p, i) => Node("Bird lure " + (i + 1), root, p)).ToArray();
-            foreach (Transform lure in animal.lures)
+            Vector3 at = animal.bird.position;
+            Shape("Bird body", PrimitiveType.Sphere, at, P(.37f, .28f, .62f), feathers, animal.bird, false);
+            Shape("Bird bill", PrimitiveType.Sphere, at + P(0, .06f, .33f), P(.16f, .12f, .25f), gold, animal.bird, false);
+            // Each wing hangs from a pivot at the shoulder so it can flap.
+            animal.wings = new[] { -1, 1 }.Select(side =>
             {
-                Shape("Lure post", PrimitiveType.Cylinder, lure.position + Vector3.down * .9f, P(.14f, .9f, .14f), feathers, root, false);
-                Shape("Lure marker", PrimitiveType.Sphere, lure.position, Vector3.one * .38f, marker, root, false);
-            }
+                var pivot = Node(side < 0 ? "Wing pivot L" : "Wing pivot R", animal.bird, at + P(side * .16f, .04f, 0));
+                Shape("Bird wing", PrimitiveType.Cube, pivot.position + P(side * .45f, 0, 0), P(.9f, .05f, .3f), feathers, pivot, false);
+                return pivot;
+            }).ToArray();
+            animal.lures = Array.Empty<Transform>();
             return animal;
         }
 
