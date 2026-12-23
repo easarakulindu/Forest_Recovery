@@ -86,6 +86,7 @@ namespace ForestRecovery.Editor
         public static void Build()
         {
             Directory.CreateDirectory(Generated);
+            CharacterAnimationSetup.Run();
             AssetDatabase.Refresh();
             CreateStructure(out Camera camera);
             var builder = new LoggingSiteBuilder();

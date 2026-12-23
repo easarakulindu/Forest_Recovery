@@ -9,6 +9,8 @@ namespace ForestRecovery
     {
         public Transform cameraTransform;
         public Transform body;
+        // True once an animated character is attached: crouching is then drawn by its animation.
+        public bool bodyAnimated;
         public float walkSpeed = 4.5f;
         public bool allowCrouch;
         public bool allowJump;
@@ -160,7 +162,7 @@ namespace ForestRecovery
             // Keep the bottom of the controller in the same place as its height changes.
             controller.height = height;
             controller.center = standingCenter + Vector3.up * ((height - standingHeight) * 0.5f);
-            if (body != null)
+            if (body != null && !bodyAnimated)
                 body.localScale = Vector3.Scale(standingBodyScale, new Vector3(1f, requested ? 0.58f : 1f, 1f));
         }
 

@@ -43,7 +43,7 @@ namespace ForestRecovery.Editor
             // The Blender exports face -Z in Unity. Characters and the bird follow their parent's +Z.
             Transform body = mission.ranger.body;
             DisableVisuals(body, "Jacket", "Head", "Hat brim", "Hat crown", "Boot");
-            Model("Ranger", "Ranger field kit", body, Vector3.zero, 180f);
+            Model("Ranger", "Ranger field kit", body, Vector3.zero, 180f, animated: true);
 
             foreach (var worker in mission.workers)
             {
@@ -54,7 +54,7 @@ namespace ForestRecovery.Editor
                     _ => "Worker",
                 };
                 DisableVisuals(worker.transform, "Worker uniform", "Helmet", "Look direction / visor");
-                Model(role, role + " rainwear", worker.transform, Vector3.zero, 180f);
+                Model(role, role + " rainwear", worker.transform, Vector3.zero, 180f, animated: true);
             }
 
             Transform bird = mission.animal.bird;
@@ -115,7 +115,7 @@ namespace ForestRecovery.Editor
                     renderer.enabled = false;
         }
 
-        private static void Model(string asset, string name, Transform parent, Vector3 position, float yaw = 0f)
+        private static void Model(string asset, string name, Transform parent, Vector3 position, float yaw = 0f, bool animated = false)
         {
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
             Transform existing = parent.Find(name);
@@ -128,7 +128,9 @@ namespace ForestRecovery.Editor
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (prefab == null) throw new FileNotFoundException("Import the Mission 1 model before applying it.", path);
             var mesh = prefab.GetComponentInChildren<MeshFilter>();
-            if (mesh == null || mesh.sharedMesh == null || prefab.GetComponentInChildren<Collider>() != null)
+            var skinned = prefab.GetComponentInChildren<SkinnedMeshRenderer>();
+            bool hasMesh = animated ? skinned != null && skinned.sharedMesh != null : mesh != null && mesh.sharedMesh != null;
+            if (!hasMesh || prefab.GetComponentInChildren<Collider>() != null)
                 throw new InvalidDataException("Expected a render mesh without colliders in " + path);
 
             var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
@@ -136,6 +138,13 @@ namespace ForestRecovery.Editor
             model.transform.SetLocalPositionAndRotation(position, rotation);
             foreach (Transform child in model.GetComponentsInChildren<Transform>())
                 child.gameObject.layer = parent.gameObject.layer;
+            if (!animated) return;
+            var animator = model.GetComponent<Animator>();
+            if (animator == null) animator = model.AddComponent<Animator>();
+            animator.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(CharacterAnimationSetup.ControllerPath);
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            if (model.GetComponent<ActorAnimation>() == null) model.AddComponent<ActorAnimation>();
         }
     }
 
@@ -145,11 +154,28 @@ namespace ForestRecovery.Editor
         {
             if (!assetPath.StartsWith(MissionOneModels.ModelFolder, StringComparison.Ordinal)) return;
             var model = (ModelImporter)assetImporter;
-            model.importAnimation = false;
+            // The four characters carry their walk/run/crouch clips; every other model is static.
+            model.importAnimation = Array.IndexOf(CharacterAnimationSetup.Characters,
+                Path.GetFileNameWithoutExtension(assetPath)) >= 0;
             model.addCollider = false;
             model.importCameras = false;
             model.importLights = false;
             model.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+        }
+
+        // Hair, eyebrows and eyelashes are cards with a transparent texture: cut out instead of drawing solid.
+        private void OnPostprocessMaterial(Material material)
+        {
+            if (!assetPath.StartsWith(MissionOneModels.ModelFolder, StringComparison.Ordinal)) return;
+            string name = material.name.ToLowerInvariant();
+            if (!(name.Contains("eyebrow") || name.Contains("eyelash") || name.Contains("short0") || name.Contains("hair")))
+                return;
+            material.SetFloat("_AlphaClip", 1f);
+            material.SetFloat("_Cutoff", .5f);
+            material.EnableKeyword("_ALPHATEST_ON");
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            material.SetOverrideTag("RenderType", "TransparentCutout");
+            material.SetFloat("_Cull", 0f);
         }
     }
 }
